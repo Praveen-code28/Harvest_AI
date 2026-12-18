@@ -1,0 +1,82 @@
+@import "tailwindcss";
+
+@theme {
+  --font-sans: "Plus Jakarta Sans", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-display: "Fraunces", Georgia, "Times New Roman", serif;
+
+  --color-cream-50: #fbf9f4;
+  --color-cream-100: #f5f1e6;
+  --color-cream-200: #ebe4d2;
+
+  --color-forest-50: #f1f6f2;
+  --color-forest-100: #dfebe1;
+  --color-forest-200: #c0d8c4;
+  --color-forest-300: #93bc9a;
+  --color-forest-400: #629a6d;
+  --color-forest-500: #427c4f;
+  --color-forest-600: #2f633d;
+  --color-forest-700: #274f32;
+  --color-forest-800: #203f2a;
+  --color-forest-900: #1a3423;
+  --color-forest-950: #0d1c12;
+}
+
+html {
+  scroll-behavior: smooth;
+}
+
+body {
+  margin: 0;
+  background-color: var(--color-cream-50);
+  color: var(--color-forest-950);
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+}
+
+h1,
+h2,
+h3 {
+  font-family: var(--font-display);
+  letter-spacing: -0.01em;
+}
+
+@layer components {
+  .input {
+    @apply w-full rounded-xl border border-stone-300 bg-white px-3.5 py-2.5 text-sm text-forest-950 shadow-sm outline-none transition placeholder:text-stone-400 focus:border-forest-500 focus:ring-2 focus:ring-forest-200;
+  }
+  .label {
+    @apply mb-1.5 block text-xs font-semibold uppercase tracking-wide text-stone-500;
+  }
+  .btn,
+  .btn-primary,
+  .btn-secondary,
+  .btn-amber,
+  .btn-danger,
+  .btn-ghost {
+    @apply inline-flex cursor-pointer items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-sm font-semibold transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-forest-500 disabled:cursor-not-allowed disabled:opacity-50;
+  }
+  .btn {
+    @apply text-forest-900;
+  }
+  .btn-primary {
+    @apply bg-forest-700 text-white shadow-sm hover:bg-forest-800 active:bg-forest-900;
+  }
+  .btn-secondary {
+    @apply border border-stone-300 bg-white text-forest-900 shadow-sm hover:border-forest-300 hover:bg-forest-50;
+  }
+  .btn-amber {
+    @apply bg-amber-500 text-forest-950 shadow-sm hover:bg-amber-400;
+  }
+  .btn-danger {
+    @apply border border-red-200 bg-white text-red-700 hover:bg-red-50;
+  }
+  .btn-ghost {
+    @apply text-forest-800 hover:bg-forest-50;
+  }
+  .card {
+    @apply rounded-2xl border border-stone-200/80 bg-white shadow-[0_1px_2px_rgba(27,52,35,0.04),0_8px_24px_-12px_rgba(27,52,35,0.12)];
+  }
+  .chip {
+    @apply inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-semibold uppercase tracking-wide;
+  }
+}

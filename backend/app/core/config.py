@@ -1,0 +1,65 @@
+"""Application configuration loaded from environment variables."""
+from functools import lru_cache
+from typing import List
+
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(
+        env_file=(".env", "../.env", "../../.env"),
+        env_file_encoding="utf-8",
+        extra="ignore",
+        case_sensitive=False,
+    )
+
+    PROJECT_NAME: str = "HarvestAI"
+    API_PREFIX: str = "/api"
+    ENVIRONMENT: str = "development"
+    DEBUG: bool = True
+
+    SECRET_KEY: str = "dev-only-insecure-secret-change-in-production"
+    ALGORITHM: str = "HS256"
+    ACCESS_TOKEN_EXPIRE_MINUTES: int = 60 * 24
+    PASSWORD_RESET_EXPIRE_MINUTES: int = 30
+
+    DATABASE_URL: str = "sqlite:///./harvestai.db"
+    SQL_ECHO: bool = False
+
+    CORS_ORIGINS: str = "http://localhost:5173,http://127.0.0.1:5173,http://localhost:4173"
+
+    UPLOAD_DIR: str = "uploads"
+    MAX_UPLOAD_MB: int = 5
+    STORAGE_BACKEND: str = "local"  # local | s3
+    S3_ENDPOINT_URL: str = ""
+    S3_BUCKET: str = ""
+    S3_ACCESS_KEY: str = ""
+    S3_SECRET_KEY: str = ""
+    S3_REGION: str = "ap-south-1"
+
+    RATE_LIMIT_PER_MINUTE: int = 120
+    AUTH_RATE_LIMIT_PER_MINUTE: int = 20
+
+    SEED_ON_STARTUP: bool = True
+    DEMO_DATA: bool = True
+
+    # Optional Hugging Face assistant adapter. When empty, the deterministic
+    # database-grounded assistant is used.
+    HF_API_TOKEN: str = ""
+    HF_MODEL_ID: str = ""
+
+    @property
+    def cors_origins(self) -> List[str]:
+        return [o.strip() for o in self.CORS_ORIGINS.split(",") if o.strip()]
+
+    @property
+    def is_sqlite(self) -> bool:
+        return self.DATABASE_URL.startswith("sqlite")
+
+
+@lru_cache
+def get_settings() -> Settings:
+    return Settings()
+
+
+settings = get_settings()
