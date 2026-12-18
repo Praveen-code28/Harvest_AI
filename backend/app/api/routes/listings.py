@@ -22,6 +22,17 @@ ALLOWED_IMAGE_TYPES = {"image/jpeg": ".jpg", "image/png": ".png", "image/webp": 
 SELLER_ROLES = {RoleName.FARMER.value, RoleName.FPO_ADMIN.value}
 
 
+def detect_image_content_type(data: bytes) -> Optional[str]:
+    """Validate the actual file signature, not only the client MIME header."""
+    if len(data) >= 3 and data[:3] == b"\xff\xd8\xff":
+        return "image/jpeg"
+    if len(data) >= 8 and data[:8] == b"\x89PNG\r\n\x1a\n":
+        return "image/png"
+    if len(data) >= 12 and data[:4] == b"RIFF" and data[8:12] == b"WEBP":
+        return "image/webp"
+    return None
+
+
 def _rating_map(db: Session, farmer_ids: set[int]) -> dict[int, float]:
     if not farmer_ids:
         return {}
@@ -286,9 +297,15 @@ async def upload_image(
         raise HTTPException(status_code=413, detail=f"Image exceeds the {settings.MAX_UPLOAD_MB} MB limit")
     if not data:
         raise HTTPException(status_code=400, detail="Uploaded file is empty")
+    detected_type = detect_image_content_type(data)
+    if not detected_type:
+        raise HTTPException(status_code=400, detail="File content is not a valid JPEG, PNG or WebP image")
+    if detected_type != content_type:
+        raise HTTPException(status_code=400, detail="Declared image type does not match the file content")
     upload_dir = Path(settings.UPLOAD_DIR)
     upload_dir.mkdir(parents=True, exist_ok=True)
-    filename = f"listing_{listing.id}_{secrets.token_hex(8)}{ALLOWED_IMAGE_TYPES[content_type]}"
+    # Random server-generated filenames prevent path traversal and collisions.
+    filename = f"listing_{listing.id}_{secrets.token_hex(8)}{ALLOWED_IMAGE_TYPES[detected_type]}"
     (upload_dir / filename).write_bytes(data)
     url = f"/uploads/{filename}"
     image = ProductImage(listing_id=listing.id, url=url, alt_text=listing.title, is_primary=not listing.primary_image_url)

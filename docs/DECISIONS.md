@@ -6,7 +6,7 @@ Each decision records context, choice, alternatives considered, and consequences
 - **Context:** Master prompt describes a 55-route platform, while the hackathon priority is a reliable end-to-end flow.
 - **Decision:** Ship and verify the farmer → listing → buyer discovery → purchase request → accept/reject → order lifecycle → stock update → matching/surplus → admin visibility slice. Track the 55 routes honestly in `docs/PROJECT_STATUS.md` as Built/Partial/Not built.
 - **Alternatives:** Stubbing 55 pages (rejected: shallow and misleading); building storage/transport booking first (rejected: depends on marketplace foundations).
-- **Consequences:** 26 routes are functional; storage/transport/admin-write pages remain post-MVP and are documented as such.
+- **Consequences:** The follow-up sprint preserved that flow and expanded to 36 Built routes; remaining gaps stay explicit in the route matrix.
 
 ## D2. Preserve existing backend/frontend implementation; extend with admin slice
 - **Context:** An existing partial implementation with working auth, listings, marketplace, matching, surplus, AI pages and tests was present. No Git repo existed to diff against.
@@ -18,7 +18,7 @@ Each decision records context, choice, alternatives considered, and consequences
 - **Context:** FastAPI + SQLAlchemy project; zero-config hackathon demo needed; PostgreSQL preferred long-term.
 - **Decision:** Default `DATABASE_URL=sqlite:///./harvestai.db`; include `psycopg2-binary` and document a PostgreSQL URL in `.env.example`. Use SQLAlchemy ORM so the switch is configuration-only.
 - **Alternatives:** Require PostgreSQL for the demo (adds setup friction); use JSON files (less expressive/transactional).
-- **Consequences:** PostgreSQL path was **not** exercised this session; tests use an isolated SQLite DB. SQLite lacks some production concurrency/constraint behaviors; `create_all` is used instead of migrations.
+- **Consequences:** PostgreSQL remains unverified; tests use isolated SQLite. Alembic now owns schema changes, with fresh and legacy-adoption paths tested.
 
 ## D4. JWT bearer auth with bcrypt, roles enforced server-side
 - **Context:** Need demonstrable multi-role access without adding external identity providers.
@@ -62,13 +62,13 @@ Each decision records context, choice, alternatives considered, and consequences
 - **Alternatives:** Remove phone entirely (hurts buyer-farmer contact after sign-in).
 - **Consequences:** Any signed-in user can see phone; it is not restricted to buyers with accepted requests. Reasonable for MVP, noted in security docs.
 
-## D11. Admin dashboard: read-only overview backed by DB aggregates
+## D11. Initial admin dashboard: read-only overview backed by DB aggregates (superseded by D19)
 - **Context:** Master prompt requires an admin view of platform activity and demo separation; existing code had none.
 - **Decision:** Add `GET /api/admin/overview` (`require_roles("admin")`) returning DB counts, completed order value, recent listings/orders/audit, demo counts separately; render at `/admin` with role guard and E2E assertions; include tests for 401/403, counts/demo separation, no password hashes, and live listing/audit increment.
 - **Alternatives:** Admin write controls now (larger surface needing extra security/tests); no admin at all (gap).
 - **Consequences:** Admin cannot yet activate users, resolve disputes, edit settings or change roles; these remain documented post-MVP tasks.
 
-## D12. Validation, privacy and rate-limit posture
+## D12. Initial validation, privacy and rate-limit posture (superseded by D16)
 - **Context:** Hackathon timeline vs production security.
 - **Decision:** Enforce Pydantic schema validation and ownership/role checks; gate uploads by MIME/extension + size; configure CORS explicitly; write audit logs; do **not** claim rate limiting exists — settings values (`RATE_LIMIT_PER_MINUTE`, `AUTH_RATE_LIMIT_PER_MINUTE`) remain unenforced and are documented as such. In development, forgot-password returns `dev_reset_token` because no email provider is configured, with an explicit `dev_note`.
 - **Alternatives:** Silently ignoring config (rejected); building a custom in-memory limiter now (deferred; production should use Redis/edge limiter).
@@ -76,12 +76,48 @@ Each decision records context, choice, alternatives considered, and consequences
 
 ## D13. Testing strategy
 - **Context:** Need confidence in critical business rules and one browser journey.
-- **Decision:** Backend pytest suite (35 tests) using an isolated SQLite DB per test session and FastAPI `TestClient`; Playwright E2E (2 tests) against live dev servers with Chromium. No frontend unit-test runner is configured; list/flake issues fixed at root (`requestSeq` guard, logout order).
+- **Decision:** Backend pytest suite using an isolated SQLite DB and FastAPI `TestClient`; Playwright E2E against live dev servers with Chromium. The current suite has 63 backend tests and 6 browser tests, including logistics/security and the original rescue regression. No frontend unit-test runner is configured.
 - **Alternatives:** Add Vitest now (valuable later; deferred to keep dependencies minimal).
 - **Consequences:** Component-level regressions rely on typecheck/build/E2E; E2E requires running servers and seeded demo DB, and mutates local `backend/harvestai.db` (adds E2E listings/orders), so DB reset instructions are documented.
 
-## D14. Documentation honesty & no Git operations
+## D14. Documentation honesty & initial no-Git posture (superseded by D20)
 - **Context:** Root docs were stale or contained unverified claims; workspace is not a Git repository.
 - **Decision:** Rewrite `README.md`, `SETUP.md`, `PROJECT_STATUS.md`, `REPOSITORY_AUDIT.md`, and create all `docs/*` files; mark all external repository identities/licenses unverified (no research tools used); leave `docker-compose.yml` empty/placeholder rather than ship untested compose; do not `git init`/commit/push.
 - **Alternatives:** Preserve inflated audit claims (rejected); initialize Git privately (requires approval per rules).
-- **Consequences:** Some docs explicitly say "not verified" / "not run"; the user must initialize Git and approve a remote workflow before committing.
+- **Consequences:** Some docs explicitly say "not verified" / "not run"; Git was subsequently initialized with user-requested baseline/branch workflow (D20).
+
+## D15. Reuse logistics models; add only profile/history/capability gaps
+- **Context:** Storage/transport tables and schemas already existed but had no working booking APIs. Storage lacked a provider business profile; vehicles lacked produce capabilities; delivery history had no event log.
+- **Decision:** Reuse existing facilities/bookings/providers/vehicles. Add `StorageProviderProfile`, `Vehicle.supported_produce_types`, and append-only `TransportBookingEvent`. Normalize legacy `active`/`assigned` statuses in serializers and transition rules rather than deleting existing data.
+- **Alternatives:** New parallel logistics schema (rejected: duplication/migration risk); pretending seeded status values never existed (rejected: breaks existing DB/tracking).
+- **Consequences:** Existing SQLite data migrates with two additive changes; fresh DBs use the same revision chain.
+
+## D16. Conditional SQL transitions for capacity safety
+- **Context:** Storage overbooking and duplicate confirmations are integrity failures, and UI availability checks alone are racy.
+- **Decision:** Do not hold capacity at request time. At confirmation, conditionally update booking status and facility availability (`available >= qty`) in one transaction; roll back both on failure. Release on completion/cancellation only when held. Use the same conditional-transition pattern for transport delivery state.
+- **Alternatives:** Read-check-write in Python (rejected: race); adding DB CHECK constraints via SQLite table recreation (deferred to avoid risky rebuild of referenced tables).
+- **Consequences:** Concurrent 6 t requests against 10 t capacity deterministically yield one success/one conflict and non-negative availability. Capacity is aggregate, not a date-slot inventory ledger; database-level CHECK constraints remain a future hardening option.
+
+## D17. Manual delivery event history, explicitly not GPS
+- **Context:** The requirement asks for tracking but no GPS provider exists.
+- **Decision:** Record each provider/admin status transition with actor/note/timestamp in `TransportBookingEvent`; synthesize only the current state for legacy rows with a clear note. Show a no-live-GPS disclaimer in API/UI.
+- **Alternatives:** Fake live coordinates/ETA (rejected); derive fake intermediate timestamps (rejected).
+- **Consequences:** Delivery history is auditable and honest, but not real-time fleet tracking.
+
+## D18. Dependency-free per-process security controls
+- **Context:** Auth limits were configured but unenforced; production could start with a public secret; uploads trusted MIME headers.
+- **Decision:** Add a thread-safe in-memory sliding-window limiter (per-IP/method/route and stricter auth endpoint groups), production secret validation, explicit DEBUG + non-production reset-token gating, magic-byte/MIME matching, random upload names, and security headers/conditional HSTS.
+- **Alternatives:** Introduce Redis now (unnecessary for single-process hackathon); leave controls undocumented (rejected).
+- **Consequences:** Controls are tested locally. Multi-worker production still needs shared rate limiting, secure session revocation, email reset delivery, upload re-encoding/AV and TLS termination.
+
+## D19. Admin writes audited; analytics from DB rows only
+- **Context:** Admin was read-only; notifications were written without private read APIs/UI.
+- **Decision:** Add admin-only user/provider/facility/order/booking/settings/audit endpoints and tabs, with audit calls on every write. Add private notification list/unread/read APIs with 404 isolation and a polling bell/page. Compute analytics from ORM rows with demo/live separation.
+- **Alternatives:** Frontend-only admin controls (rejected); fabricated utilization/impact KPIs (rejected).
+- **Consequences:** Administrative workflows are usable and tested. Booking values are estimates, not settled payments; no real-world loss-reduction impact is inferred.
+
+## D20. Alembic adoption and honest Git/Docker status
+- **Context:** No migrations/Git history existed; Compose was empty. Existing SQLite data had to survive.
+- **Decision:** Autogenerate a baseline before model changes, add an incremental revision, stamp only known legacy pre-Alembic DBs at baseline then upgrade. Initialize Git with baseline commit `623e113` and work on `feat/storage-transport-security`; no remote/push. Provide Dockerfiles/nginx/Compose but label runtime unverified when Docker daemon is unavailable.
+- **Alternatives:** Delete/recreate DB (rejected); claim Docker/PostgreSQL works from configuration alone (rejected).
+- **Consequences:** Fresh/legacy SQLite migrations and row preservation are tested. Container/PostgreSQL verification remains an explicit next task. A frontend subagent produced three useful files before a network failure; lead reviewed/integrated them and implemented the remainder directly.

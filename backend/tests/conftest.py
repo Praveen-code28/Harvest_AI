@@ -16,6 +16,10 @@ os.environ["DEBUG"] = "true"
 os.environ["DEMO_DATA"] = "true"
 os.environ["SEED_ON_STARTUP"] = "true"
 os.environ["SECRET_KEY"] = "test-secret-key-not-for-production"
+# The suite makes many API calls from the same TestClient peer. Rate limiting is
+# exercised explicitly in test_security.py with lower temporary limits.
+os.environ["RATE_LIMIT_PER_MINUTE"] = "10000"
+os.environ["AUTH_RATE_LIMIT_PER_MINUTE"] = "1000"
 
 BACKEND_DIR = Path(__file__).resolve().parents[1]
 if str(BACKEND_DIR) not in sys.path:

@@ -3,11 +3,13 @@ import { api, errorMessage } from "../lib/api";
 import { formatDateTime, inr, num } from "../lib/format";
 import { DemoTag, EmptyState, ErrorBanner, PageHeader, Spinner, StatCard, StatusBadge } from "../components/ui";
 import type { AdminOverview } from "../types";
+import AdminManagement, { type AdminSection } from "./AdminManagement";
 
 export default function AdminDashboard() {
   const [data, setData] = useState<AdminOverview | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [section, setSection] = useState<"overview" | AdminSection>("overview");
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -47,7 +49,24 @@ export default function AdminDashboard() {
         </p>
       </div>
 
-      {loading ? (
+      <nav aria-label="Admin sections" className="mt-6 flex flex-wrap gap-2">
+        {([
+          ["overview", "Overview"],
+          ["users", "Users"],
+          ["logistics", "Logistics & orders"],
+          ["analytics", "Analytics"],
+          ["settings", "Settings"],
+          ["audit", "Audit log"],
+        ] as const).map(([value, label]) => (
+          <button key={value} type="button" className={section === value ? "btn-primary !py-2 text-xs" : "btn-secondary !py-2 text-xs"} aria-pressed={section === value} onClick={() => setSection(value)}>
+            {label}
+          </button>
+        ))}
+      </nav>
+
+      {section !== "overview" ? (
+        <div className="mt-6"><AdminManagement section={section} /></div>
+      ) : loading ? (
         <Spinner label="Loading platform activity…" />
       ) : error || !data ? (
         <div className="mt-6">
@@ -86,7 +105,7 @@ export default function AdminDashboard() {
             <StatCard
               label="Storage / transport"
               value={`${data.counts.storage_facilities} / ${data.counts.transport_providers}`}
-              hint="Seeded provider records; booking modules are post-MVP"
+              hint="Provider records; see Logistics & orders for bookings"
             />
           </section>
 

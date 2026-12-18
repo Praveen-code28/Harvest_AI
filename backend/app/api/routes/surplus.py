@@ -314,7 +314,7 @@ def create_alert(
                 "Urgent surplus alert",
                 f"{alert.title} — {alert.quantity:g} {alert.unit} at ₹{alert.discounted_price:g} (pickup {alert.pickup_location}).",
                 "surplus",
-                "/surplus/urgent",
+                "/surplus",
             )
             notified += 1
     alert.notified_count = notified
@@ -375,7 +375,7 @@ def claim_alert(
     alert.status = "claimed"
     if alert.listing:
         alert.listing.is_surplus = False
-    notify(db, alert.farmer_id, "Surplus produce claimed", f"{user.full_name} is interested in '{alert.title}'. Contact them at {user.phone or user.email}.", "surplus", "/surplus/dashboard")
+    notify(db, alert.farmer_id, "Surplus produce claimed", f"{user.full_name} is interested in '{alert.title}'. Contact them at {user.phone or user.email}.", "surplus", "/surplus")
     audit(db, user, "surplus_alert_claimed", "surplus_alert", alert.id, alert.title, client_ip(request))
     db.commit()
     db.refresh(alert)

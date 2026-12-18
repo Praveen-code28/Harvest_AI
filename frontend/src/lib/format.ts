@@ -56,7 +56,8 @@ const STATUS_MAP: Record<string, StatusMeta> = {
   reserved: { label: "Reserved", className: AMBER },
   sold_out: { label: "Sold out", className: NEUTRAL },
   archived: { label: "Archived", className: NEUTRAL },
-  // purchase requests
+  // purchase requests and bookings
+  requested: { label: "Requested", className: AMBER },
   pending: { label: "Pending", className: AMBER },
   accepted: { label: "Accepted", className: GREEN },
   rejected: { label: "Rejected", className: RED },
@@ -72,6 +73,15 @@ const STATUS_MAP: Record<string, StatusMeta> = {
   active: { label: "Active", className: AMBER },
   claimed: { label: "Claimed", className: GREEN },
   expired: { label: "Expired", className: NEUTRAL },
+  // storage and transport lifecycles
+  checked_in: { label: "Checked in", className: BLUE },
+  pickup_assigned: { label: "Pickup assigned", className: BLUE },
+  picked_up: { label: "Picked up", className: BLUE },
+  in_transit: { label: "In transit", className: BLUE },
+  unavailable: { label: "Unavailable", className: NEUTRAL },
+  inactive: { label: "Inactive", className: NEUTRAL },
+  read: { label: "Read", className: NEUTRAL },
+  unread: { label: "Unread", className: AMBER },
   // payments
   paid: { label: "Paid", className: GREEN },
   unpaid: { label: "Unpaid", className: AMBER },

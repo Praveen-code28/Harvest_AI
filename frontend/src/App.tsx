@@ -12,8 +12,13 @@ import MarketplacePage from "./pages/MarketplacePage";
 import MatchesPage from "./pages/MatchesPage";
 import NewListingPage from "./pages/NewListingPage";
 import NotFoundPage from "./pages/NotFoundPage";
+import NotificationsPage from "./pages/NotificationsPage";
 import RegisterPage from "./pages/RegisterPage";
+import StoragePage from "./pages/StoragePage";
+import StorageProviderDashboard from "./pages/StorageProviderDashboard";
 import SurplusPage from "./pages/SurplusPage";
+import TransportPage from "./pages/TransportPage";
+import TransportProviderDashboard from "./pages/TransportProviderDashboard";
 import { BUYER_ROLES, SELLER_ROLES } from "./types";
 
 export default function App() {
@@ -27,6 +32,33 @@ export default function App() {
         <Route path="/marketplace/:id" element={<ListingDetailPage />} />
         <Route path="/surplus" element={<SurplusPage />} />
         <Route path="/intelligence" element={<IntelligencePage />} />
+        <Route path="/storage" element={<StoragePage />} />
+        <Route path="/transport" element={<TransportPage />} />
+
+        <Route
+          path="/notifications"
+          element={
+            <Protected>
+              <NotificationsPage />
+            </Protected>
+          }
+        />
+        <Route
+          path="/storage/provider"
+          element={
+            <Protected roles={["storage_provider"]}>
+              <StorageProviderDashboard />
+            </Protected>
+          }
+        />
+        <Route
+          path="/transport/provider"
+          element={
+            <Protected roles={["transport_provider"]}>
+              <TransportProviderDashboard />
+            </Protected>
+          }
+        />
 
         <Route
           path="/farmer"

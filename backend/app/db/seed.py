@@ -36,6 +36,7 @@ from app.models import (
     StorageBooking,
     StorageFacility,
     StorageInventory,
+    StorageProviderProfile,
     SupportTicket,
     SurplusAlert,
     SystemSetting,
@@ -335,8 +336,23 @@ def _demo_marketplace(db: Session, users: dict[str, User], crops: dict[str, Crop
         ]
     )
 
-    # Storage facilities
+    # Storage provider profile and facilities
     storage_user = users["storage"]
+    db.add(
+        StorageProviderProfile(
+            user_id=storage_user.id,
+            company_name="Cauvery Agro Storage Services",
+            contact_person=storage_user.full_name,
+            contact_phone="9000000031",
+            address="Thanjavur, Tamil Nadu",
+            district="Thanjavur",
+            state="Tamil Nadu",
+            service_areas=["Thanjavur", "Perambalur", "Coimbatore"],
+            is_active=True,
+            is_verified=True,
+            is_demo=True,
+        )
+    )
     facilities = [
         ("Thanjavur Cold Chain Unit 1", "cold", "Thanjavur", "Thanjavur", 10.787, 79.138, 500, 320, 620, ["Banana", "Tomato", "Mango", "Potato"], "2°C to 8°C", "85-90%"),
         ("Thanjavur Dry Warehouse", "dry", "Thiruvaiyaru", "Thanjavur", 10.884, 79.103, 800, 540, 280, ["Paddy", "Black Gram", "Maize", "Groundnut"], "Below 30°C", "60-65%"),
@@ -527,12 +543,12 @@ def _demo_marketplace(db: Session, users: dict[str, User], crops: dict[str, Crop
         ]
     )
     for u, title, msg, link in [
-        (f1, "New purchase request", "Ravi Wholesale Traders requested 1000 kg of Fresh Ponni Paddy.", "/farmer/buyer-requests"),
-        (f1, "Order completed", "HA-DEMO-1001 was completed. Earnings updated.", "/farmer/earnings"),
-        (f2, "Storage booking active", "Your tomato storage booking is active at Thanjavur Cold Chain Unit 1.", "/storage/my-bookings"),
-        (users["wholesaler"], "Order dispatched", "HA-DEMO-1002 has been dispatched.", "/buyer/orders"),
-        (users["storage"], "New booking confirmed", "A storage booking was confirmed at Thanjavur Dry Warehouse.", "/storage/dashboard"),
-        (users["transport"], "Delivery in transit", "Trip for HA-DEMO-1002 is in transit.", "/transport/dashboard"),
+        (f1, "New purchase request", "Ravi Wholesale Traders requested 1000 kg of Fresh Ponni Paddy.", "/farmer"),
+        (f1, "Order completed", "HA-DEMO-1001 was completed. Earnings updated.", "/farmer"),
+        (f2, "Storage booking active", "Your tomato storage booking is active at Thanjavur Cold Chain Unit 1.", "/storage"),
+        (users["wholesaler"], "Order dispatched", "HA-DEMO-1002 has been dispatched.", "/buyer"),
+        (users["storage"], "New booking confirmed", "A storage booking was confirmed at Thanjavur Dry Warehouse.", "/storage/provider"),
+        (users["transport"], "Delivery in transit", "Trip for HA-DEMO-1002 is in transit.", "/transport/provider"),
     ]:
         db.add(Notification(user_id=u.id, title=title, message=msg, link=link, notif_type="info"))
     db.add_all(

@@ -4,7 +4,7 @@
 
 ## What was actually verified this session
 
-- No Git repository exists in this workspace (no commits/branches/remotes); no Git operations were performed.
+- Git was initialized locally for this sprint. Baseline commit `623e113` was created before changes; current development branch is `feat/storage-transport-security`. No remote is configured and nothing was pushed.
 - No external code, schemas or datasets were copied into HarvestAI.
 - The implemented application is original code already present in the workspace plus the admin-overview slice and fixes documented in `docs/INITIAL_AUDIT.md` / `docs/PROJECT_STATUS.md`.
 - External candidate names previously listed (Open Food Network, CropConnect, Farm2Market, KrishiMitra, Agri360, AgroGuard, ApnaAnaaj, Crop Price Predictor) remain **unverified**; no license claims about them are relied upon.

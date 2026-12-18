@@ -33,6 +33,7 @@ Validation errors return `422` with FastAPI's `detail` array of `{loc, msg, type
 | 404 | Resource not found |
 | 409 | Conflict (duplicate email, duplicate crop name, duplicate review) |
 | 413 | Upload exceeds `MAX_UPLOAD_MB` |
+| 429 | Rate limit exceeded; includes `Retry-After` seconds |
 | 422 | Request schema validation failure |
 
 ### Pagination
@@ -70,12 +71,12 @@ Static uploads are served at `/uploads/<filename>`.
 | GET | `/auth/me` | Bearer | — | `User` object (with `role`, `role_label`, `farmer_profile` or `buyer_profile`) |
 | PATCH | `/auth/me` | Bearer | `UserUpdateRequest` (`full_name?`, `phone?`, `preferred_language?` en/ta/hi, `avatar_url?`) | Updated `User` |
 | POST | `/auth/change-password` | Bearer | `{current_password, new_password}` (min 8) | `{message}`; `400` if current password wrong |
-| POST | `/auth/forgot-password` | Public | `{email}` | Always returns a generic message. If account exists and is active, creates a 30-minute single-use reset token; in development (`DEBUG` or non-production environment) the response also includes `dev_reset_token` and `dev_note` because no email provider is configured |
+| POST | `/auth/forgot-password` | Public | `{email}` | Always returns a generic message. If account exists and is active, creates a 30-minute single-use reset token; only when `DEBUG=true` **and** `ENVIRONMENT != "production"`, the response also includes `dev_reset_token` and `dev_note` because no email provider is configured; production never exposes it |
 | POST | `/auth/reset-password` | Public | `{token, new_password}` (min 8) | `{message}`; `400` invalid/expired/used token |
 | POST | `/auth/verify-profile` | Bearer | `{note?, document_url?}` | Sets farmer/buyer verification status to `pending` with submitted note/document; returns `{message}` |
 | GET | `/auth/demo-accounts` | Public | — | List of `{role, role_label, email, password}` for seeded demo accounts (empty/none if seeding disabled) |
 
-`RegisterRequest`: `{role, email, password (8–128), full_name (2–160), phone?, preferred_language? ("en"|"ta"|"hi"), farmer_profile?, buyer_profile?, organization?}`.
+`RegisterRequest`: `{role, email, password (8–128), full_name (2–160), phone?, preferred_language? ("en"|"ta"|"hi"), farmer_profile?, buyer_profile?, organization?, storage_profile?, transport_profile?}`. `storage_profile` accepts company/contact/address/district/state/service_areas; `transport_profile` accepts company_name/service_areas/base_rate_per_km/min_charge.
 `FarmerProfileIn`: `farm_name, village, district, state, latitude?, longitude?, land_size_acres?, primary_crops, farming_type, bio, fpo_id?`.
 `BuyerProfileIn`: `business_name, buyer_type, gst_number, address, city, district, state, latitude?, longitude?, preferred_crops, monthly_volume_kg, max_price_per_kg?, delivery_preference`.
 `OrganizationIn`: `name (2–200), org_type ("fpo"|"cooperative"|"company"), registration_number, state, district, contact_email, contact_phone, description`.
@@ -105,7 +106,7 @@ Static uploads are served at `/uploads/<filename>`.
 | PATCH | `/listings/{listing_id}` | Owner or admin | `ListingUpdate` (at least one field): `title, description, quantity_available, quality_grade, harvest_date, expected_price, min_order_quantity, availability_status, is_surplus, primary_image_url, village, district, state`. Owner-only (`403`); respects reserved stock |
 | DELETE | `/listings/{listing_id}` | Owner or admin | Archives listing (`availability_status="archived"`) and cancels active linked surplus alerts; returns `{message}` |
 | PATCH | `/listings/{listing_id}/stock` | Owner or admin | `StockUpdate {quantity_available ≥ 0, availability_status?}`; rejects stock below reserved quantity (`400`); auto-sets `sold_out`/`available` when status omitted and appropriate |
-| POST | `/listings/{listing_id}/images` | Owner or admin | `201` multipart `file`; only JPEG/PNG/WebP MIME/extension; size ≤ `MAX_UPLOAD_MB` (`413`); empty rejected. Stored under `UPLOAD_DIR`, returned as `ProductImage` |
+| POST | `/listings/{listing_id}/images` | Owner or admin | `201` multipart `file`; owner/admin only; JPEG/PNG/WebP declared MIME **and magic-byte signature must match**; size ≤ `MAX_UPLOAD_MB` (`413`); empty rejected. Random server-generated safe filename under `UPLOAD_DIR`, returned as `ProductImage` |
 | POST | `/listings/{listing_id}/images/link` | Owner or admin | `201` `ImageCreate {url, alt_text, is_primary}`; URL must start with `http(s)://` or `/uploads/` |
 | GET | `/listings/{listing_id}/buyer-matches?persist=&limit=` | `SELLER_ROLES`/admin, owner or admin | Explainable ranking — see §9. `limit` 1–25 (default 10); `persist=true` saves snapshot rows + audit log |
 
@@ -225,4 +226,77 @@ Ranking is deterministic: score desc → distance asc → buyer id asc. Persiste
 | --- | --- | --- | --- |
 | GET | `/admin/overview` | `admin` only (`401`/`403` otherwise) | Read-only, database-backed: `{generated_at, demo_data_enabled, counts:{users, active_users, farmers, buyers, listings, active_listings, demo_listings, purchase_requests, pending_requests, orders, completed_orders, demo_orders, completed_order_value, price_records, synthetic_price_records, surplus_alerts, storage_facilities, transport_providers}, recent_listings[8], recent_orders[8], recent_audit[15]}`. Demo listings/orders counted separately; no password hashes or credentials |
 
-There are no admin write endpoints, user-management endpoints, settings endpoints, storage/transport booking endpoints, notifications endpoints, or support-ticket endpoints in this MVP despite schemas/models existing for future use.
+All `/admin` endpoints below require `admin`; writes are audited. Existing overview response is unchanged.
+
+| Method | Path | Notes |
+| --- | --- | --- |
+| GET | `/admin/users?q=&role=&is_active=&page=&page_size=` | Paginated users without password hashes |
+| PATCH | `/admin/users/{id}` | `{is_active?, is_verified?, role?}`; prevents self-demotion/deactivation and removing the last active admin |
+| GET | `/admin/audit-logs?action=&entity_type=&user_id=&page=&page_size=` | Paginated audit entries with actor |
+| GET | `/admin/settings` | System settings |
+| PATCH | `/admin/settings/{key}` | `{value, description?}`; upserts and validates known numeric/language/boolean settings |
+| GET | `/admin/storage/facilities?q=&is_active=&is_verified=&page=&page_size=` | All facilities, including inactive |
+| PATCH | `/admin/storage/facilities/{id}` | `AdminStorageFacilityUpdate`; capacity-safe edit plus `is_verified` |
+| GET | `/admin/storage/bookings?status=&facility_id=&page=&page_size=` | All storage bookings |
+| GET | `/admin/transport/providers?q=&is_active=&page=&page_size=` | All transport providers |
+| PATCH | `/admin/transport/providers/{id}` | `{is_active?, is_verified?}` + audit/notification |
+| GET | `/admin/transport/bookings?status=&provider_id=&page=&page_size=` | All transport bookings |
+| GET | `/admin/orders?status=&q=&page=&page_size=` and `/admin/orders/{id}` | Admin order list/detail |
+| GET | `/admin/analytics` | Demand, surplus, storage utilization, transport utilization, booking statistics; demo/live separated and estimates labelled |
+
+Admin order status/cancel actions also work through the existing party-aware `/orders/{id}/status` and `/orders/{id}/cancel` endpoints. Support-ticket endpoints remain unimplemented.
+
+---
+
+## 11. Storage (`/api/storage`)
+
+| Method | Path | Auth | Notes |
+| --- | --- | --- | --- |
+| GET/PATCH | `/storage/provider/profile` | storage_provider | Get/create or update provider business profile |
+| GET | `/storage/provider/overview` | storage_provider | Profile, all facilities, recent bookings and DB-derived utilization/value summary |
+| GET | `/storage/facilities` | Public/optional Bearer | Active facilities; filters `q, facility_type, district, state, crop_id, min_available_tonnes, max_price, near_lat, near_lng, radius_km, sort, page, page_size` |
+| GET | `/storage/facilities/{id}` | Public/optional Bearer | Active facility detail; owner/admin can view inactive |
+| POST | `/storage/facilities` | storage_provider | `201`; create active facility with total/available capacity, type, suitable crops, conditions, price/contact |
+| PATCH | `/storage/facilities/{id}` | Owner provider/admin | Edit fields/capacity/active; occupied = total − available; cannot reduce total below occupied |
+| DELETE | `/storage/facilities/{id}` | Owner provider/admin | Soft-deactivate only when no requested/held booking exists |
+| POST | `/storage/quote` | Public | `{facility_id, crop_id, quantity_tonnes>0, start_date, end_date}` → compatibility, capacity, dates and deterministic cost |
+| POST | `/storage/bookings` | farmer/fpo_admin | `201`; validates crop compatibility, positive quantity, current capacity and non-past dates; creates `requested` without holding capacity |
+| GET | `/storage/bookings?status=&facility_id=&page=&page_size=` | Bearer | Farmer sees own; provider sees own facilities; admin sees all |
+| GET | `/storage/bookings/{id}` | Participant/provider/admin | Booking detail; other users receive 403 |
+| POST | `/storage/bookings/{id}/status` | Participant/provider/admin | `{action: confirm|reject|check_in|complete|cancel, note}` with lifecycle/role validation |
+
+Lifecycle: `requested → confirmed → checked_in → completed`, with `requested → rejected` and cancellation from requested/confirmed/checked_in. Legacy `active` is treated as `checked_in`. Confirmation atomically changes status and decrements capacity in one transaction (`409` if already processed or capacity insufficient). Completion/cancellation releases capacity only if the previous status held it. Cost: `quantity_tonnes × price_per_tonne_month × duration_days/30`.
+
+---
+
+## 12. Transport (`/api/transport`)
+
+| Method | Path | Auth | Notes |
+| --- | --- | --- | --- |
+| GET/PATCH | `/transport/provider/profile` | transport_provider | Company, service areas, base rate and minimum charge |
+| GET | `/transport/provider/overview` | transport_provider | Fleet, recent bookings and delivery/value summary |
+| GET/POST | `/transport/provider/vehicles` | transport_provider | List/register vehicles; registration unique per provider |
+| PATCH/DELETE | `/transport/provider/vehicles/{id}` | Owner provider | Edit availability/capacity/type/driver/produce types; delete only unreferenced vehicles |
+| GET | `/transport/providers` | Public/optional Bearer | Active providers; filters `q, service_area, vehicle_type, refrigerated, min_capacity_kg, sort, page, page_size` |
+| GET | `/transport/providers/{id}` | Public/optional Bearer | Provider and available vehicles; contact phone requires authentication |
+| POST | `/transport/estimate` | Public | `{provider_id?, distance_km, weight_kg?, pickup/drop coordinates?}` → `max(min_charge, rate × distance)` and eligible vehicles |
+| POST | `/transport/bookings` | farmer/fpo_admin/buyer roles | `201`; validates provider, positive distance/weight, schedule, vehicle ownership/availability/capacity and order party/duplicate rules |
+| GET | `/transport/bookings?status=&provider_id=&order_id=&page=&page_size=` | Bearer | Requester sees own; provider sees own; admin sees all |
+| GET | `/transport/bookings/{id}` | Participant/provider/admin | Booking with events; others receive 403 |
+| GET | `/transport/bookings/{id}/tracking` | Participant/provider/admin | Vehicle, events, note and no-GPS disclaimer |
+| POST | `/transport/bookings/{id}/status` | Participant/provider/admin | `{action: accept|reject|assign_vehicle|pick_up|start_transit|deliver|cancel, vehicle_id?, note}` |
+
+Lifecycle: `requested → accepted → pickup_assigned → picked_up → in_transit → delivered`, plus rejected/cancelled. Accept with a vehicle moves directly to `pickup_assigned`; legacy `assigned` is treated as `pickup_assigned`. Provider/admin perform delivery transitions; requester can cancel only before pickup. Each transition appends a `TransportBookingEvent` and emits the appropriate notification.
+
+---
+
+## 13. Notifications (`/api/notifications`)
+
+All require Bearer and are scoped to `Notification.user_id == current_user.id`.
+
+| Method | Path | Notes |
+| --- | --- | --- |
+| GET | `/notifications?unread_only=&notif_type=&page=&page_size=` | Paginated `{id,type,notif_type,title,message,link,is_read,created_at,updated_at}` |
+| GET | `/notifications/unread-count` | `{unread}` |
+| POST | `/notifications/{id}/read` | Marks one owned notification read; returns 404 for missing/other-user records |
+| POST | `/notifications/read-all` | Marks all caller notifications read; returns `{updated,message}` |

@@ -63,6 +63,23 @@ class OrganizationIn(BaseModel):
     description: str = ""
 
 
+class StorageProviderProfileIn(BaseModel):
+    company_name: str = Field(min_length=2, max_length=200)
+    contact_person: str = ""
+    contact_phone: str = ""
+    address: str = ""
+    district: str = ""
+    state: str = ""
+    service_areas: List[str] = []
+
+
+class TransportProviderProfileIn(BaseModel):
+    company_name: str = Field(min_length=2, max_length=200)
+    service_areas: List[str] = []
+    base_rate_per_km: float = Field(default=18, gt=0)
+    min_charge: float = Field(default=500, ge=0)
+
+
 class RegisterRequest(BaseModel):
     role: str
     email: str
@@ -73,6 +90,8 @@ class RegisterRequest(BaseModel):
     farmer_profile: Optional[FarmerProfileIn] = None
     buyer_profile: Optional[BuyerProfileIn] = None
     organization: Optional[OrganizationIn] = None
+    storage_profile: Optional[StorageProviderProfileIn] = None
+    transport_profile: Optional[TransportProviderProfileIn] = None
 
     @field_validator("email")
     @classmethod
@@ -312,6 +331,18 @@ class StorageFacilityCreate(BaseModel):
     humidity_range: str = ""
     contact_phone: str = ""
 
+    @field_validator("suitable_crops")
+    @classmethod
+    def _clean_crops(cls, value: List[str]) -> List[str]:
+        cleaned = []
+        seen = set()
+        for item in value:
+            name = (item or "").strip()
+            if name and name.lower() not in seen:
+                seen.add(name.lower())
+                cleaned.append(name)
+        return cleaned
+
     @model_validator(mode="after")
     def _capacity(self):
         if self.available_capacity_tonnes is None:
@@ -322,10 +353,13 @@ class StorageFacilityCreate(BaseModel):
 
 
 class StorageFacilityUpdate(BaseModel):
-    name: Optional[str] = None
+    name: Optional[str] = Field(default=None, min_length=2, max_length=200)
+    facility_type: Optional[Literal["cold", "dry", "controlled_atmosphere"]] = None
     address: Optional[str] = None
     district: Optional[str] = None
     state: Optional[str] = None
+    latitude: Optional[float] = None
+    longitude: Optional[float] = None
     total_capacity_tonnes: Optional[float] = Field(default=None, gt=0)
     available_capacity_tonnes: Optional[float] = Field(default=None, ge=0)
     price_per_tonne_month: Optional[float] = Field(default=None, gt=0)
@@ -334,6 +368,63 @@ class StorageFacilityUpdate(BaseModel):
     humidity_range: Optional[str] = None
     is_active: Optional[bool] = None
     contact_phone: Optional[str] = None
+
+    @field_validator("suitable_crops")
+    @classmethod
+    def _clean_crops(cls, value: Optional[List[str]]) -> Optional[List[str]]:
+        if value is None:
+            return None
+        cleaned = []
+        seen = set()
+        for item in value:
+            name = (item or "").strip()
+            if name and name.lower() not in seen:
+                seen.add(name.lower())
+                cleaned.append(name)
+        return cleaned
+
+    @model_validator(mode="after")
+    def _capacity(self):
+        if (
+            self.total_capacity_tonnes is not None
+            and self.available_capacity_tonnes is not None
+            and self.available_capacity_tonnes > self.total_capacity_tonnes
+        ):
+            raise ValueError("Available capacity cannot exceed total capacity")
+        return self
+
+
+class AdminStorageFacilityUpdate(StorageFacilityUpdate):
+    is_verified: Optional[bool] = None
+
+
+class StorageProviderProfileUpdate(BaseModel):
+    company_name: Optional[str] = Field(default=None, min_length=2, max_length=200)
+    contact_person: Optional[str] = None
+    contact_phone: Optional[str] = None
+    address: Optional[str] = None
+    district: Optional[str] = None
+    state: Optional[str] = None
+    service_areas: Optional[List[str]] = None
+
+
+class StorageQuoteRequest(BaseModel):
+    facility_id: int
+    crop_id: int
+    quantity_tonnes: float = Field(gt=0)
+    start_date: date
+    end_date: date
+
+    @model_validator(mode="after")
+    def _dates(self):
+        if self.end_date <= self.start_date:
+            raise ValueError("End date must be after start date")
+        return self
+
+
+class StorageBookingAction(BaseModel):
+    action: Literal["confirm", "reject", "check_in", "complete", "cancel"]
+    note: str = Field(default="", max_length=1000)
 
 
 class StorageBookingCreate(BaseModel):
@@ -382,6 +473,18 @@ class VehicleCreate(BaseModel):
     refrigerated: bool = False
     driver_name: str = ""
     driver_phone: str = ""
+    supported_produce_types: List[str] = []
+
+    @field_validator("supported_produce_types")
+    @classmethod
+    def _clean_types(cls, value: List[str]) -> List[str]:
+        cleaned, seen = [], set()
+        for item in value:
+            name = (item or "").strip()
+            if name and name.lower() not in seen:
+                seen.add(name.lower())
+                cleaned.append(name)
+        return cleaned
 
 
 class VehicleUpdate(BaseModel):
@@ -389,6 +492,16 @@ class VehicleUpdate(BaseModel):
     driver_name: Optional[str] = None
     driver_phone: Optional[str] = None
     capacity_kg: Optional[float] = Field(default=None, gt=0)
+    vehicle_type: Optional[Literal["truck", "mini_truck", "tempo", "refrigerated_van", "pickup"]] = None
+    refrigerated: Optional[bool] = None
+    supported_produce_types: Optional[List[str]] = None
+
+
+class TransportProviderProfileUpdate(BaseModel):
+    company_name: Optional[str] = Field(default=None, min_length=2, max_length=200)
+    service_areas: Optional[List[str]] = None
+    base_rate_per_km: Optional[float] = Field(default=None, gt=0)
+    min_charge: Optional[float] = Field(default=None, ge=0)
 
 
 class TransportBookingCreate(BaseModel):
@@ -404,7 +517,20 @@ class TransportBookingCreate(BaseModel):
     distance_km: float = Field(default=0, ge=0)
     scheduled_date: Optional[date] = None
     cargo_description: str = ""
-    weight_kg: float = Field(default=0, ge=0)
+    weight_kg: float = Field(gt=0)
+
+
+class TransportBookingAction(BaseModel):
+    action: Literal[
+        "accept", "reject", "assign_vehicle", "pick_up", "start_transit", "deliver", "cancel"
+    ]
+    vehicle_id: Optional[int] = None
+    note: str = Field(default="", max_length=1000)
+
+
+class AdminProviderUpdate(BaseModel):
+    is_active: Optional[bool] = None
+    is_verified: Optional[bool] = None
 
 
 class TransportStatusUpdate(BaseModel):

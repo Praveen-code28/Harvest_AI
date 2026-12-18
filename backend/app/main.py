@@ -13,17 +13,18 @@ from fastapi.staticfiles import StaticFiles
 from sqlalchemy import text
 
 import app.models  # noqa: F401  (registers every SQLAlchemy model on Base.metadata)
-from app.api.routes import admin, ai, auth, catalog, listings, marketplace, surplus
+from app.api.routes import admin, ai, auth, catalog, listings, marketplace, notifications, storage, surplus, transport
 from app.core.config import settings
-from app.db.base import Base
+from app.core.rate_limit import rate_limit_middleware
+from app.db.migrations import migrate_database
 from app.db.seed import seed_database
 from app.db.session import SessionLocal, engine
 
 
 @asynccontextmanager
 async def lifespan(_: FastAPI):
-    """Create tables, optionally seed reference + demo data, then serve."""
-    Base.metadata.create_all(bind=engine)
+    """Apply Alembic migrations, optionally seed demo data, then serve."""
+    migrate_database()
     if settings.SEED_ON_STARTUP:
         db = SessionLocal()
         try:
@@ -49,6 +50,27 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+
+@app.middleware("http")
+async def enforce_rate_limits(request, call_next):
+    return await rate_limit_middleware(request, call_next)
+
+
+@app.middleware("http")
+async def add_security_headers(request, call_next):
+    response = await call_next(request)
+    response.headers.setdefault("X-Content-Type-Options", "nosniff")
+    response.headers.setdefault("X-Frame-Options", "DENY")
+    response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
+    response.headers.setdefault("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
+    response.headers.setdefault("Cross-Origin-Opener-Policy", "same-origin")
+    if request.url.path.startswith(f"{settings.API_PREFIX}/"):
+        response.headers.setdefault("Content-Security-Policy", "default-src 'none'; frame-ancestors 'none'")
+    if settings.is_production or request.headers.get("x-forwarded-proto", "").lower() == "https":
+        response.headers.setdefault("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
+    return response
+
+
 API = settings.API_PREFIX
 app.include_router(admin.router, prefix=API)
 app.include_router(auth.router, prefix=API)
@@ -56,6 +78,9 @@ app.include_router(catalog.router, prefix=API)
 app.include_router(listings.router, prefix=API)
 app.include_router(marketplace.router, prefix=API)
 app.include_router(surplus.router, prefix=API)
+app.include_router(storage.router, prefix=API)
+app.include_router(transport.router, prefix=API)
+app.include_router(notifications.router, prefix=API)
 app.include_router(ai.router, prefix=API)
 
 _upload_dir = Path(settings.UPLOAD_DIR)

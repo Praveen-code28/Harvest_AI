@@ -10,7 +10,9 @@ from app.models.logistics import (  # noqa: F401
     StorageBooking,
     StorageFacility,
     StorageInventory,
+    StorageProviderProfile,
     TransportBooking,
+    TransportBookingEvent,
     TransportProvider,
     Vehicle,
 )

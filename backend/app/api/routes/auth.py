@@ -23,6 +23,7 @@ from app.models import (
     Organization,
     PasswordResetToken,
     Role,
+    StorageProviderProfile,
     TransportProvider,
     User,
 )
@@ -127,12 +128,35 @@ def register(payload: RegisterRequest, request: Request, db: Session = Depends(g
                 organization_id=(payload.organization and None) or None,
             )
         )
+    elif role_name == RoleName.STORAGE_PROVIDER.value:
+        profile = payload.storage_profile
+        db.add(
+            StorageProviderProfile(
+                user_id=user.id,
+                company_name=(profile.company_name if profile else user.full_name),
+                contact_person=(profile.contact_person if profile else user.full_name),
+                contact_phone=(profile.contact_phone if profile else user.phone),
+                address=profile.address if profile else "",
+                district=profile.district if profile else "",
+                state=profile.state if profile else "",
+                service_areas=profile.service_areas if profile else [],
+                is_active=True,
+                is_verified=False,
+            )
+        )
     elif role_name == RoleName.TRANSPORT_PROVIDER.value:
+        profile = payload.transport_profile
         db.add(
             TransportProvider(
                 user_id=user.id,
-                company_name=payload.organization.name if payload.organization else user.full_name,
-                service_areas=[payload.farmer_profile.district] if payload.farmer_profile and payload.farmer_profile.district else [],
+                company_name=(
+                    profile.company_name
+                    if profile
+                    else (payload.organization.name if payload.organization else user.full_name)
+                ),
+                service_areas=profile.service_areas if profile else [],
+                base_rate_per_km=profile.base_rate_per_km if profile else 18.0,
+                min_charge=profile.min_charge if profile else 500.0,
                 is_active=True,
                 is_verified=False,
             )
@@ -144,7 +168,7 @@ def register(payload: RegisterRequest, request: Request, db: Session = Depends(g
     # Notify admins of a new registration requiring verification review.
     admins = [u for u in db.query(User).all() if u.role_name == RoleName.ADMIN.value]
     for admin in admins:
-        notify(db, admin.id, "New user registration", f"{user.full_name} registered as {ROLE_LABELS[RoleName(role_name)]}.", "system", "/admin/users")
+        notify(db, admin.id, "New user registration", f"{user.full_name} registered as {ROLE_LABELS[RoleName(role_name)]}.", "system", "/admin")
     db.commit()
     return _token_response(user)
 
@@ -206,7 +230,7 @@ def forgot_password(payload: ForgotPasswordRequest, request: Request, db: Sessio
         db.commit()
         # Email delivery is not configured in this environment. In development the
         # token is returned so the reset flow can be completed and tested.
-        if settings.DEBUG or settings.ENVIRONMENT != "production":
+        if settings.DEBUG and not settings.is_production:
             response["dev_reset_token"] = raw
             response["dev_note"] = "Development only: no email provider is configured. In production this token is sent by email."
     return response
@@ -246,7 +270,7 @@ def verify_profile(payload: VerificationRequest, request: Request, user: User = 
     audit(db, user, "verification_submitted", "user", user.id, f"Note: {payload.note[:200]} | Doc: {payload.document_url[:200]}", client_ip(request))
     admins = [u for u in db.query(User).all() if u.role_name == RoleName.ADMIN.value]
     for admin in admins:
-        notify(db, admin.id, "Verification requested", f"{user.full_name} submitted profile verification details.", "system", "/admin/users")
+        notify(db, admin.id, "Verification requested", f"{user.full_name} submitted profile verification details.", "system", "/admin")
     db.commit()
     db.refresh(user)
     return {

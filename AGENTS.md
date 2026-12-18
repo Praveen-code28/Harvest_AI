@@ -50,3 +50,9 @@ After this flow works, expand into storage, transport, analytics and the remaini
 
 ## Delivery rule
 Work in small, reviewable vertical slices. At the end of each slice, show what works, what does not, exact files changed, tests run and the next highest-value task. Do not silently drop requirements from the master prompt; classify each as MVP, post-MVP or blocked and track it in PROJECT_STATUS.md.
+
+## Current implemented slice (updated 2026-12-19)
+- In addition to the rescue workflow, the app now includes storage provider/facility management and capacity-safe storage bookings (`/api/storage`, `/storage`, `/storage/provider`), transport provider/vehicle management and delivery event history (`/api/transport`, `/transport`, `/transport/provider`), private notifications (`/api/notifications`, bell + `/notifications`), and audited admin management/analytics (`/api/admin`, `/admin`).
+- Storage confirmation uses conditional booking/facility updates in one transaction; capacity is held on confirm and released on cancellation/completion. Transport tracking is manual event history, not GPS.
+- Alembic owns schema changes. `backend/app/db/migrations.py` upgrades fresh DBs and stamps/upgrades legacy pre-Alembic SQLite DBs without deleting application data. Do not reintroduce `create_all` as the production migration strategy.
+- Current verified checks: 63 backend tests, TypeScript, production build and 6 Playwright tests. Docker Compose configuration exists but Docker/PostgreSQL runtime is unverified. See `docs/PROJECT_STATUS.md` for the current 36 Built / 10 Partial / 9 Not built matrix.

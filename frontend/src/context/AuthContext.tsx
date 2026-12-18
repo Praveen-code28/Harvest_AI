@@ -17,6 +17,8 @@ export function homeForRole(role: RoleName | string): string {
   if ((SELLER_ROLES as string[]).includes(role)) return "/farmer";
   if ((BUYER_ROLES as string[]).includes(role)) return "/buyer";
   if (role === "admin") return "/admin";
+  if (role === "storage_provider") return "/storage/provider";
+  if (role === "transport_provider") return "/transport/provider";
   return "/marketplace";
 }
 

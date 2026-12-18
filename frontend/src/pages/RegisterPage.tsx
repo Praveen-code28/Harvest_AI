@@ -12,6 +12,8 @@ const ROLE_OPTIONS = [
   { value: "retailer", label: "Retailer — I stock a shop or chain" },
   { value: "processor", label: "Processor — I process or add value" },
   { value: "buyer", label: "Buyer — other institutional buyer" },
+  { value: "storage_provider", label: "Storage provider — I operate warehouses or cold storage" },
+  { value: "transport_provider", label: "Transport provider — I operate produce vehicles" },
 ];
 
 const BUYER_ROLE_SET = new Set(["buyer", "wholesaler", "retailer", "processor"]);
@@ -44,11 +46,20 @@ export default function RegisterPage() {
   const [maxPrice, setMaxPrice] = useState("");
   const [deliveryPreference, setDeliveryPreference] = useState("pickup");
 
+  // Storage / transport provider fields
+  const [providerCompany, setProviderCompany] = useState("");
+  const [serviceAreas, setServiceAreas] = useState("");
+  const [baseRate, setBaseRate] = useState("18");
+  const [minCharge, setMinCharge] = useState("500");
+
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
 
   const isSeller = role === "farmer" || role === "fpo_admin";
   const isBuyer = BUYER_ROLE_SET.has(role);
+  const isStorageProvider = role === "storage_provider";
+  const isTransportProvider = role === "transport_provider";
+  const isProvider = isStorageProvider || isTransportProvider;
 
   async function submit(e: FormEvent) {
     e.preventDefault();
@@ -82,6 +93,24 @@ export default function RegisterPage() {
         monthly_volume_kg: monthlyVolume ? Number(monthlyVolume) : 0,
         max_price_per_kg: maxPrice ? Number(maxPrice) : null,
         delivery_preference: deliveryPreference,
+      };
+    }
+    if (isStorageProvider) {
+      payload.storage_profile = {
+        company_name: providerCompany.trim(),
+        contact_person: fullName.trim(),
+        contact_phone: phone.trim(),
+        district: district.trim(),
+        state: stateName.trim(),
+        service_areas: serviceAreas.split(",").map((item) => item.trim()).filter(Boolean),
+      };
+    }
+    if (isTransportProvider) {
+      payload.transport_profile = {
+        company_name: providerCompany.trim(),
+        service_areas: serviceAreas.split(",").map((item) => item.trim()).filter(Boolean),
+        base_rate_per_km: Number(baseRate) || 18,
+        min_charge: Number(minCharge) || 0,
       };
     }
     try {
@@ -259,6 +288,33 @@ export default function RegisterPage() {
                 <option value="delivery">Delivery to my location</option>
               </select>
             </div>
+          </fieldset>
+        )}
+
+        {isProvider && (
+          <fieldset className="grid gap-4 border-t border-stone-100 pt-6 sm:grid-cols-2">
+            <legend className="mb-3 text-sm font-bold text-forest-900">{isStorageProvider ? "Storage business details" : "Transport business details"}</legend>
+            <div className="sm:col-span-2">
+              <label className="label" htmlFor="reg-provider-company">Company name</label>
+              <input id="reg-provider-company" className="input" required value={providerCompany} onChange={(e) => setProviderCompany(e.target.value)} placeholder={isStorageProvider ? "e.g. Cauvery Cold Chain" : "e.g. Cauvery Logistics"} />
+            </div>
+            <div className="sm:col-span-2">
+              <label className="label" htmlFor="reg-service-areas">Service areas (comma separated)</label>
+              <input id="reg-service-areas" className="input" value={serviceAreas} onChange={(e) => setServiceAreas(e.target.value)} placeholder="Thanjavur, Chennai, Madurai" />
+            </div>
+            {isStorageProvider && (
+              <>
+                <div><label className="label" htmlFor="reg-provider-district">District</label><input id="reg-provider-district" className="input" value={district} onChange={(e) => setDistrict(e.target.value)} /></div>
+                <div><label className="label" htmlFor="reg-provider-state">State</label><input id="reg-provider-state" className="input" value={stateName} onChange={(e) => setStateName(e.target.value)} /></div>
+              </>
+            )}
+            {isTransportProvider && (
+              <>
+                <div><label className="label" htmlFor="reg-base-rate">Base rate (₹/km)</label><input id="reg-base-rate" type="number" min={0.01} step="any" className="input" required value={baseRate} onChange={(e) => setBaseRate(e.target.value)} /></div>
+                <div><label className="label" htmlFor="reg-min-charge">Minimum charge (₹)</label><input id="reg-min-charge" type="number" min={0} step="any" className="input" required value={minCharge} onChange={(e) => setMinCharge(e.target.value)} /></div>
+              </>
+            )}
+            <p className="text-xs text-stone-500 sm:col-span-2">Your provider workspace lets you {isStorageProvider ? "add facilities and manage storage bookings" : "register vehicles and manage delivery bookings"}. Administrator verification happens separately.</p>
           </fieldset>
         )}
 

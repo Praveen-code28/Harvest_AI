@@ -177,7 +177,7 @@ def create_purchase_request(
     db.add(pr)
     db.commit()
     db.refresh(pr)
-    notify(db, listing.farmer_id, "New purchase request", f"{user.full_name} requested {pr.requested_quantity:g} {pr.unit} of {listing.title} at ₹{pr.offered_price:g}.", "request", "/farmer/buyer-requests")
+    notify(db, listing.farmer_id, "New purchase request", f"{user.full_name} requested {pr.requested_quantity:g} {pr.unit} of {listing.title} at ₹{pr.offered_price:g}.", "request", "/farmer")
     audit(db, user, "purchase_request_created", "purchase_request", pr.id, f"Listing {listing.id}", client_ip(request))
     db.commit()
     return _serialize_pr(pr)
@@ -232,7 +232,7 @@ def respond_to_purchase_request(
         pr.status = "accepted" if payload.action == "accept" else "rejected"
         pr.response_note = payload.note
     db.commit()
-    notify(db, pr.buyer_id, f"Purchase request {pr.status}", f"Your request for {pr.listing.title if pr.listing else 'a listing'} was {pr.status}.", "request", "/buyer/requests")
+    notify(db, pr.buyer_id, f"Purchase request {pr.status}", f"Your request for {pr.listing.title if pr.listing else 'a listing'} was {pr.status}.", "request", "/buyer")
     audit(db, user, f"purchase_request_{pr.status}", "purchase_request", pr.id, payload.note[:200], client_ip(request))
     db.commit()
     db.refresh(pr)
@@ -325,7 +325,7 @@ def create_order(
         pr.status = "accepted"
     db.commit()
     db.refresh(order)
-    notify(db, farmer_id, "New order received", f"{user.full_name} placed order {order.order_number} for ₹{order.total_amount:g}.", "order", "/farmer/orders")
+    notify(db, farmer_id, "New order received", f"{user.full_name} placed order {order.order_number} for ₹{order.total_amount:g}.", "order", "/farmer")
     audit(db, user, "order_created", "order", order.id, f"{order.order_number} | ₹{order.total_amount}", client_ip(request))
     db.commit()
     db.refresh(order)
@@ -463,7 +463,7 @@ def update_order_status(
     if payload.note:
         order.notes = (order.notes + "\n" + payload.note).strip()
     counterparty = order.farmer_id if party in {"buyer", "admin"} else order.buyer_id
-    notify(db, counterparty, f"Order {target}", f"Order {order.order_number} is now {target}.", "order", "/buyer/orders" if party == "farmer" else "/farmer/orders")
+    notify(db, counterparty, f"Order {target}", f"Order {order.order_number} is now {target}.", "order", "/buyer" if party == "farmer" else "/farmer")
     audit(db, user, f"order_{target}", "order", order.id, payload.note[:200], client_ip(request))
     db.commit()
     db.refresh(order)
@@ -489,7 +489,7 @@ def cancel_order(
     order.cancelled_at = utcnow()
     order.cancellation_reason = payload.reason.strip()
     counterparty = order.farmer_id if party in {"buyer", "admin"} else order.buyer_id
-    notify(db, counterparty, "Order cancelled", f"Order {order.order_number} was cancelled: {payload.reason}", "order", "/buyer/orders")
+    notify(db, counterparty, "Order cancelled", f"Order {order.order_number} was cancelled: {payload.reason}", "order", "/buyer")
     audit(db, user, "order_cancelled", "order", order.id, payload.reason[:300], client_ip(request))
     db.commit()
     db.refresh(order)
@@ -526,7 +526,7 @@ def pay_order(
     )
     db.add(payment)
     order.payment_status = "paid"
-    notify(db, order.farmer_id, "Payment received", f"Payment of ₹{amount:g} received for order {order.order_number} (mock gateway).", "payment", "/farmer/earnings")
+    notify(db, order.farmer_id, "Payment received", f"Payment of ₹{amount:g} received for order {order.order_number} (mock gateway).", "payment", "/farmer")
     audit(db, user, "order_paid", "order", order.id, f"₹{amount} via {payload.method} ({ref})", client_ip(request))
     db.commit()
     db.refresh(order)
@@ -555,10 +555,10 @@ def raise_dispute(
     db.add(dispute)
     order.status = "disputed"
     counterparty = order.farmer_id if party == "buyer" else order.buyer_id
-    notify(db, counterparty, "Dispute raised", f"A dispute was raised on order {order.order_number}: {payload.reason}", "dispute", "/buyer/orders")
+    notify(db, counterparty, "Dispute raised", f"A dispute was raised on order {order.order_number}: {payload.reason}", "dispute", "/buyer")
     for admin in db.query(User).all():
         if admin.role_name == RoleName.ADMIN.value:
-            notify(db, admin.id, "New order dispute", f"Order {order.order_number}: {payload.reason}", "dispute", "/admin/orders")
+            notify(db, admin.id, "New order dispute", f"Order {order.order_number}: {payload.reason}", "dispute", "/admin")
     audit(db, user, "dispute_raised", "order", order.id, payload.reason[:200], client_ip(request))
     db.commit()
     db.refresh(dispute)

@@ -1,6 +1,6 @@
 # Demo Script — HarvestAI
 
-A repeatable ~6–8 minute judging walkthrough of the proven rescue workflow, plus a fallback plan if the live environment misbehaves.
+A repeatable ~10–12 minute judging walkthrough of the proven rescue, logistics and administration workflows, plus a fallback plan if the live environment misbehaves.
 
 ## 0. Pre-flight (run before judges arrive)
 
@@ -79,17 +79,24 @@ All demo accounts use password **`Demo@1234`**. The login and home pages offer o
 - Ask the assistant `What is the price of tomato?` → reply cites stored data and shows `Intent: price`; optionally switch language to Tamil/Hindi.
 - Mention demand forecast endpoint exists (API only) and is arrivals-based.
 
-## 9. Admin activity overview (30s)
+## 9. Storage, transport and notifications (2–3 min)
 
-1. Sign out → sign in as **Admin (`admin@harvestai.demo`)** → lands on `/admin`.
-2. Show **Activity overview** counts from the DB (registered users, listings, requests, orders, completed order value, price records), **"Seeded demo data"** label, recent listings, recent orders, and the **audit trail** containing the actions from this demo (e.g., listing created, purchase request, order paid/completed).
-3. Attempt to open `/farmer` → shows "This page is not available for your role" (client guard; backend also returns 403 for APIs).
-4. Mention admin is read-only in this MVP; user management/settings are documented next steps.
+1. Sign in as **Storage (`storage@harvestai.demo`)** → `/storage/provider`. Create a small dry facility with suitable crop **Paddy**, capacity 20 t and a tonne-month price. Show it in **Your facilities** with 20 t available.
+2. Sign in as **Farmer** → `/storage`, select that facility, choose Paddy, 5 t and dates → **Check compatibility & price** → **Request storage booking**. Explain that no capacity is held yet.
+3. Return to the storage provider dashboard → **Confirm & hold capacity** → facility available changes from 20 t to 15 t. Mention the concurrent-overbooking test and that completion/cancellation releases capacity.
+4. Sign in as **Transport (`transport@harvestai.demo`)** → `/transport/provider`. Register a 2,000 kg vehicle. As farmer, book it on `/transport` (pickup/drop, 50 km, 500 kg), show the estimate, then as provider accept with vehicle → picked up → in transit → delivered. Open status history; explicitly say it is manual history, not GPS.
+5. As the farmer/provider, open the **notification bell**, show unread badge, open the relevant booking notification, and show it marked read with navigation to a real page.
 
-## 10. Closing (30s)
+## 10. Admin overview and management (45s)
 
-- Summarize the proven flow and honest scope: farmer→buyer→order→matching/surplus→intelligence→admin; storage/transport booking, admin write tools, notifications UI and live data ingestion are explicitly **not** implemented yet (see `docs/PROJECT_STATUS.md`).
-- State test evidence: 35 backend pytest tests, TypeScript check, production build, and 2 Playwright E2E journeys including this one.
+1. Sign in as **Admin (`admin@harvestai.demo`)** → `/admin`. Show the existing **Activity overview**, **"Seeded demo data"** label and **Audit trail**.
+2. Open **Users** and demonstrate verify/deactivate/reactivate on a disposable account (not the admin itself). Open **Logistics & orders** to show facility/provider/booking administration; **Analytics** for demand/surplus/storage/transport figures and demo/live labels; **Settings** and **Audit log**.
+3. Attempt to open `/farmer` as admin → role denial. Backend admin APIs also reject non-admin roles.
+
+## 11. Closing (30s)
+
+- Summarize the proven flows: farmer→buyer→order plus storage capacity hold and transport delivery, notifications and audited administration. Live market ingestion, real payments, email/SMS and GPS remain unimplemented.
+- State evidence: 63 backend pytest tests, TypeScript check, production build, and 6 Playwright E2E journeys including the original rescue flow. Docker/PostgreSQL runtime is not claimed verified.
 
 ---
 
@@ -105,4 +112,4 @@ All demo accounts use password **`Demo@1234`**. The login and home pages offer o
 | Live browser flow breaks mid-demo | Run the automated journey as evidence: `cd frontend; npx playwright test` (backend+frontend running) and narrate the recorded result; or show the API docs at `/docs` (`/api/health`, `/api/listings`, `/api/surplus`, `/api/ai/price-sources`, `/api/admin/overview`) |
 | Need offline evidence | Show `docs/PROJECT_STATUS.md` verification table and screenshots/traces from Playwright (`frontend/test-results/` retained on failure; add `--headed` to observe) |
 | Judge asks for real prices/data | Be explicit: price records are synthetic demo data (`source="synthetic_demo"`), no live Agmarknet/eNAM integration exists; `/api/ai/price-sources` returns the notice |
-| Judge asks about the 55 routes | Show the honest route matrix in `docs/PROJECT_STATUS.md`: 26 Built, 12 Partial, 17 Not built |
+| Judge asks about the 55 routes | Show the honest route matrix in `docs/PROJECT_STATUS.md`: 36 Built, 10 Partial, 9 Not built |

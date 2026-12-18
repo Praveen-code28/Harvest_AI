@@ -1,81 +1,162 @@
 # HarvestAI Setup & Run Guide
 
-This file replaces the earlier OpenCode starter-pack text with application setup instructions. For the full overview, features, demo accounts and limitations see `README.md`.
+For feature scope and limitations see `README.md`; for API details see `docs/API_CONTRACT.md`.
 
-## Prerequisites
+## 1. Native local development
 
-- Python 3.15 virtual environment at `.venv` (already present in this workspace). If missing:
-  ```powershell
-  python -m venv .venv
-  .\.venv\Scripts\python.exe -m pip install -r backend\requirements.txt
-  ```
-- Node.js + npm (for Vite frontend).
-- For E2E: Playwright Chromium (`cd frontend; npx playwright install chromium`).
+### Prerequisites
 
-## Configuration
+- Python 3.15 with a project virtual environment at `.venv`.
+- Node.js + npm.
+- Playwright Chromium for browser tests.
 
-Local demo works with built-in defaults (SQLite at `backend/harvestai.db`). For anything shared, copy `.env.example` to `.env` at the repository root and change `SECRET_KEY` (and `DATABASE_URL` if using PostgreSQL):
+```powershell
+# Recreate the Python environment only if missing
+python -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r backend\requirements.txt
+
+cd frontend
+npm install
+npx playwright install chromium
+```
+
+### Configuration
+
+Local development works with SQLite defaults. For a shared environment, copy `.env.example` to `.env` and change at least `SECRET_KEY`, `DATABASE_URL` and `CORS_ORIGINS`.
 
 ```powershell
 Copy-Item .env.example .env
 ```
 
-Notes:
-- No email/SMS/payment/LLM provider is configured; payments are a labelled mock gateway and password reset returns a dev-only token because no email sender exists.
-- `RATE_LIMIT_PER_MINUTE` / `AUTH_RATE_LIMIT_PER_MINUTE` are **not enforced** (no middleware).
-- `STORAGE_BACKEND=s3` is **not implemented**; only local `uploads/` works.
+Important variables:
 
-## Run (two terminals)
+| Variable | Default / purpose |
+| --- | --- |
+| `ENVIRONMENT` | `development`; production secret validation activates at `production` |
+| `DEBUG` | `true`; must be explicitly true *and* non-production for `dev_reset_token` |
+| `SECRET_KEY` | Insecure development fallback is rejected when `ENVIRONMENT=production`; use ≥32 random characters |
+| `DATABASE_URL` | `sqlite:///./harvestai.db`; PostgreSQL example: `postgresql+psycopg2://harvestai:change-me@localhost:5432/harvestai` |
+| `ACCESS_TOKEN_EXPIRE_MINUTES` | JWT lifetime (1440 locally) |
+| `RATE_LIMIT_ENABLED` | Enables middleware (default true) |
+| `RATE_LIMIT_PER_MINUTE` | Per-IP/method/route sliding-window limit (120) |
+| `AUTH_RATE_LIMIT_PER_MINUTE` | Per-IP/auth-endpoint limit for login/register/forgot/reset (20) |
+| `SEED_ON_STARTUP`, `DEMO_DATA` | Seed/reference and labelled demo records (true locally) |
+| `UPLOAD_DIR`, `MAX_UPLOAD_MB` | Local image directory and 5 MB limit |
+| `CORS_ORIGINS` | Comma-separated frontend origins |
 
-Terminal 1 — backend:
+No real email, payment, GPS, market-data or LLM provider is included. `STORAGE_BACKEND=s3` remains unimplemented.
+
+### Run
+
 ```powershell
+# Terminal 1
 cd backend
 ..\.venv\Scripts\python.exe -m uvicorn app.main:app --host 127.0.0.1 --port 8000
-```
 
-Terminal 2 — frontend:
-```powershell
+# Terminal 2
 cd frontend
-npm install
-npm run dev
+npm run dev -- --host 127.0.0.1 --port 5173
 ```
 
 - App: `http://127.0.0.1:5173/`
-- API docs: `http://127.0.0.1:8000/docs`
+- API/OpenAPI: `http://127.0.0.1:8000/docs`
 - Health: `http://127.0.0.1:8000/api/health`
 
-Vite proxies `/api` and `/uploads` to `127.0.0.1:8000`. First backend start creates tables and idempotently seeds reference + demo data.
+All 11 seeded accounts use `Demo@1234`; see `README.md` for emails. Disable demo seeding/accounts outside evaluation.
 
-## Demo accounts
+## 2. Database migrations
 
-Password for all 11 seeded accounts: `Demo@1234`. Emails: `admin@`, `farmer1@`, `farmer2@`, `farmer3@`, `fpo@`, `wholesaler@`, `retailer@`, `processor@`, `buyer@`, `storage@`, `transport@` — all `@harvestai.demo`. Login and home pages show one-click sign-in buttons via `GET /api/auth/demo-accounts`.
+Startup calls `app.db.migrations.migrate_database()`:
 
-## Reset demo data
+- Empty DB → `alembic upgrade head` creates the full schema.
+- Existing pre-Alembic MVP DB → stamps baseline revision `769fd4c1c4dd`, then upgrades incrementally without deleting application data.
+- DB already versioned → upgrades to head.
 
-Stop backend, delete `backend/harvestai.db`, restart backend. This clears E2E-created demo runs and reseeds seed data.
-
-## Tests & checks
+Useful commands from `backend/`:
 
 ```powershell
-# Backend tests (35 passing) — uses isolated test DB
-cd backend
-..\.venv\Scripts\python.exe -m pytest tests -q -p no:warnings
+# Current revision / history
+..\.venv\Scripts\python.exe -m alembic current
+..\.venv\Scripts\python.exe -m alembic history
 
-# Frontend type check + production build
+# Upgrade existing configured DATABASE_URL
+..\.venv\Scripts\python.exe -m alembic upgrade head
+
+# Only for a known pre-Alembic baseline DB with no alembic_version table
+..\.venv\Scripts\python.exe -m alembic stamp 769fd4c1c4dd
+..\.venv\Scripts\python.exe -m alembic upgrade head
+
+# Generate a future revision after changing models (review the output carefully)
+..\.venv\Scripts\python.exe -m alembic revision --autogenerate -m "describe change"
+```
+
+`tests/test_migrations.py` verifies fresh initialization and a simulated legacy SQLite upgrade preserving a user/provider/vehicle. The actual local `backend/harvestai.db` was also upgraded in place with identical before/after application-row counts.
+
+**PostgreSQL is configurable but was not run in this sprint.** Do not call it production-verified until migrations and booking transactions are exercised against a real instance.
+
+To reset only the local demo DB, stop the backend, move `backend/harvestai.db` to a backup location, then restart; never use deletion as a migration strategy for data you need.
+
+## 3. Tests
+
+```powershell
+# Backend: 63 tests, isolated SQLite DB
+cd backend
+..\.venv\Scripts\python.exe -m pytest tests -q
+
+# Frontend type check and production build
 cd frontend
 npx tsc --noEmit
 npm run build
 
-# Playwright E2E (2 passing) — requires backend:8000 and frontend:5173 running
-cd frontend
+# Six browser journeys; requires native servers on 8000/5173
 npx playwright test
 ```
 
-No lint/format scripts are configured. `docker-compose.yml` is an empty placeholder; Docker is not used. The workspace is not a Git repository.
+E2E covers storage capacity confirmation, transport registration-to-delivery, admin denial, notification read, and the original rescue/order/stock regression. No lint/format scripts or frontend unit-test runner are configured.
 
-## Documentation index
+Dependency checks performed this sprint:
 
-- `README.md` — overview, features, commands, limitations
-- `docs/ARCHITECTURE.md`, `docs/API_CONTRACT.md`, `docs/DECISIONS.md`, `docs/DATA_SOURCES.md`, `docs/SECURITY_NOTES.md`, `docs/DEMO_SCRIPT.md`, `docs/PROJECT_STATUS.md`, `docs/INITIAL_AUDIT.md`, `docs/REPOSITORY_AUDIT.md`
-- `docs/HARVESTAI_OPENCODE_MASTER_PROMPT.md` — master specification
-- `AGENTS.md` — project rules
+```powershell
+# In an isolated temporary environment, not the application venv
+python -m venv .audit-venv
+.\.audit-venv\Scripts\python.exe -m pip install pip-audit
+.\.audit-venv\Scripts\python.exe -m pip_audit -r backend\requirements.txt
+
+cd frontend
+npm audit
+```
+
+Both reported no known vulnerabilities. Remove `.audit-venv` after use; it is gitignored.
+
+## 4. Docker / PostgreSQL
+
+Files: `backend/Dockerfile`, `frontend/Dockerfile`, `frontend/nginx.conf`, `docker-compose.yml`.
+
+```powershell
+# Uses development defaults; change these for any shared environment
+$env:SECRET_KEY = "replace-with-a-long-random-secret-key-1234567890"
+$env:POSTGRES_PASSWORD = "replace-with-a-strong-database-password"
+docker compose up --build -d
+docker compose ps
+```
+
+Services and host mappings:
+
+| Service | URL / port | Notes |
+| --- | --- | --- |
+| Frontend/nginx | `http://127.0.0.1:8080` | SPA fallback + `/api` and `/uploads` proxy |
+| Backend | `http://127.0.0.1:8001/api/health` | Runs `alembic upgrade head` before uvicorn |
+| PostgreSQL 16 | `127.0.0.1:5433` | Persistent `harvestai-postgres` volume |
+
+Uploads persist in `harvestai-uploads`; PostgreSQL has a `pg_isready` healthcheck; backend/frontend have HTTP healthchecks and ordered dependencies. The native Windows Ollama installation is not containerized or required.
+
+Verification status: `docker compose config --quiet` passed. The attempted `docker compose up --build -d` failed because the Docker Desktop Linux-engine pipe was unavailable. **Containers and PostgreSQL were not started/tested; treat deployment as unverified.** After starting Docker Desktop, run the commands above and smoke-test `/api/health`, login, facility booking and vehicle booking.
+
+Stop without deleting data: `docker compose down`. The `-v` flag deletes persistent volumes and should only be used for intentionally disposable demo data.
+
+## 5. Production considerations
+
+- Use HTTPS at a trusted reverse proxy/load balancer; set `ENVIRONMENT=production`, `DEBUG=false`, a strong `SECRET_KEY`, production CORS origins and `DEMO_DATA=false`.
+- The API adds `X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`, `Permissions-Policy`, COOP and API CSP; HSTS is added in production or when `X-Forwarded-Proto=https` is supplied by a trusted proxy.
+- Replace the per-process limiter with Redis/edge limiting for multiple workers. Add token refresh/revocation or secure cookie auth before handling sensitive production data.
+- Verify PostgreSQL migrations and concurrent storage confirmations, schedule backups, restrict `/docs`, and use real email/payment/GPS providers only after separate integrations and tests.

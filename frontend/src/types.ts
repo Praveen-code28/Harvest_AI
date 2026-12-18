@@ -77,6 +77,9 @@ export interface RegisterPayload {
   preferred_language?: string;
   farmer_profile?: Record<string, unknown>;
   buyer_profile?: Record<string, unknown>;
+  organization?: Record<string, unknown>;
+  storage_profile?: Record<string, unknown>;
+  transport_profile?: Record<string, unknown>;
 }
 
 export interface AuthResponse {

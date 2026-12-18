@@ -2,7 +2,10 @@
 from functools import lru_cache
 from typing import List
 
+from pydantic import model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+DEV_SECRET_KEY = "dev-only-insecure-secret-change-in-production"
 
 
 class Settings(BaseSettings):
@@ -18,7 +21,7 @@ class Settings(BaseSettings):
     ENVIRONMENT: str = "development"
     DEBUG: bool = True
 
-    SECRET_KEY: str = "dev-only-insecure-secret-change-in-production"
+    SECRET_KEY: str = DEV_SECRET_KEY
     ALGORITHM: str = "HS256"
     ACCESS_TOKEN_EXPIRE_MINUTES: int = 60 * 24
     PASSWORD_RESET_EXPIRE_MINUTES: int = 30
@@ -37,6 +40,7 @@ class Settings(BaseSettings):
     S3_SECRET_KEY: str = ""
     S3_REGION: str = "ap-south-1"
 
+    RATE_LIMIT_ENABLED: bool = True
     RATE_LIMIT_PER_MINUTE: int = 120
     AUTH_RATE_LIMIT_PER_MINUTE: int = 20
 
@@ -55,6 +59,25 @@ class Settings(BaseSettings):
     @property
     def is_sqlite(self) -> bool:
         return self.DATABASE_URL.startswith("sqlite")
+
+    @property
+    def is_production(self) -> bool:
+        return self.ENVIRONMENT.strip().lower() == "production"
+
+    @model_validator(mode="after")
+    def validate_production_configuration(self):
+        """Fail fast instead of signing production JWTs with a public default."""
+        if self.is_production:
+            if (
+                not self.SECRET_KEY
+                or self.SECRET_KEY == DEV_SECRET_KEY
+                or self.SECRET_KEY.startswith("replace-with-")
+                or len(self.SECRET_KEY) < 32
+            ):
+                raise ValueError(
+                    "Production requires SECRET_KEY to be a unique random value of at least 32 characters"
+                )
+        return self
 
 
 @lru_cache

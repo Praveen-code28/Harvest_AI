@@ -1,0 +1,64 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: harvestai
+      POSTGRES_USER: harvestai
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-harvestai-dev-password}
+    volumes:
+      - harvestai-postgres:/var/lib/postgresql/data
+    ports:
+      - "5433:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U harvestai -d harvestai"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    restart: unless-stopped
+
+  backend:
+    build: ./backend
+    environment:
+      ENVIRONMENT: ${ENVIRONMENT:-development}
+      DEBUG: ${DEBUG:-true}
+      SECRET_KEY: ${SECRET_KEY:-docker-dev-only-secret-key-change-before-production-123456}
+      DATABASE_URL: postgresql+psycopg2://harvestai:${POSTGRES_PASSWORD:-harvestai-dev-password}@postgres:5432/harvestai
+      CORS_ORIGINS: http://localhost:8080,http://127.0.0.1:8080
+      SEED_ON_STARTUP: ${SEED_ON_STARTUP:-true}
+      DEMO_DATA: ${DEMO_DATA:-true}
+      RATE_LIMIT_ENABLED: ${RATE_LIMIT_ENABLED:-true}
+      RATE_LIMIT_PER_MINUTE: ${RATE_LIMIT_PER_MINUTE:-120}
+      AUTH_RATE_LIMIT_PER_MINUTE: ${AUTH_RATE_LIMIT_PER_MINUTE:-20}
+      UPLOAD_DIR: /data/uploads
+    volumes:
+      - harvestai-uploads:/data/uploads
+    ports:
+      - "8001:8000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/api/health', timeout=5)"]
+      interval: 10s
+      timeout: 5s
+      retries: 20
+      start_period: 60s
+    restart: unless-stopped
+
+  frontend:
+    build: ./frontend
+    ports:
+      - "8080:80"
+    depends_on:
+      backend:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost/"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+
+volumes:
+  harvestai-postgres:
+  harvestai-uploads:

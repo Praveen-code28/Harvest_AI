@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Link, NavLink, Outlet, useNavigate } from "react-router-dom";
 import { homeForRole, useAuth } from "../context/AuthContext";
+import NotificationBell from "./NotificationBell";
 
 function LeafLogo() {
   return (
@@ -16,6 +17,8 @@ function LeafLogo() {
 const NAV_LINKS = [
   { to: "/marketplace", label: "Marketplace" },
   { to: "/surplus", label: "Surplus board" },
+  { to: "/storage", label: "Storage" },
+  { to: "/transport", label: "Transport" },
   { to: "/intelligence", label: "Price intelligence" },
 ];
 
@@ -30,9 +33,11 @@ export default function Layout() {
       ? "Farmer dashboard"
       : user && user.role === "admin"
         ? "Admin overview"
-        : user && (user.role === "storage_provider" || user.role === "transport_provider")
-          ? "Dashboard"
-          : "Buyer dashboard";
+        : user && user.role === "storage_provider"
+          ? "Storage dashboard"
+          : user && user.role === "transport_provider"
+            ? "Transport dashboard"
+            : "Buyer dashboard";
 
   // Navigate away from any protected route before clearing the session so a
   // role guard does not race the logout and redirect to /login.
@@ -68,6 +73,8 @@ export default function Layout() {
               </NavLink>
             )}
           </nav>
+
+          {user && <NotificationBell />}
 
           <div className="hidden items-center gap-2 md:flex">
             {user ? (

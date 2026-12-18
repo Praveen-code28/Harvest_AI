@@ -10,9 +10,34 @@ from sqlalchemy import (
     String,
     Text,
 )
-from sqlalchemy.orm import relationship
+from sqlalchemy.orm import backref, relationship
 
 from app.db.base import Base, TimestampMixin
+
+
+class StorageProviderProfile(TimestampMixin, Base):
+    """Business profile for a ``storage_provider`` account.
+
+    Provider accounts are Users; this table stores business-specific profile
+    details separate from transport providers (which already had a table).
+    """
+
+    __tablename__ = "storage_provider_profiles"
+
+    id = Column(Integer, primary_key=True)
+    user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), unique=True, nullable=False)
+    company_name = Column(String(200), nullable=False)
+    contact_person = Column(String(160), default="")
+    contact_phone = Column(String(20), default="")
+    address = Column(String(300), default="")
+    district = Column(String(80), default="", index=True)
+    state = Column(String(80), default="", index=True)
+    service_areas = Column(JSON, default=list)
+    is_active = Column(Boolean, default=True)
+    is_verified = Column(Boolean, default=False)
+    is_demo = Column(Boolean, default=False)
+
+    user = relationship("User", backref=backref("storage_provider_profile", uselist=False))
 
 
 class StorageFacility(TimestampMixin, Base):
@@ -114,6 +139,7 @@ class Vehicle(TimestampMixin, Base):
     is_available = Column(Boolean, default=True, index=True)
     driver_name = Column(String(120), default="")
     driver_phone = Column(String(20), default="")
+    supported_produce_types = Column(JSON, default=list)
 
     provider = relationship("TransportProvider", back_populates="vehicles")
     bookings = relationship("TransportBooking", back_populates="vehicle")
@@ -146,3 +172,30 @@ class TransportBooking(TimestampMixin, Base):
     vehicle = relationship("Vehicle", back_populates="bookings")
     order = relationship("Order", back_populates="transport_bookings")
     requester = relationship("User")
+    events = relationship(
+        "TransportBookingEvent",
+        back_populates="booking",
+        cascade="all, delete-orphan",
+        order_by="TransportBookingEvent.id",
+    )
+
+
+class TransportBookingEvent(TimestampMixin, Base):
+    """Append-only delivery status history for a transport booking.
+
+    These are manual status updates recorded by the provider/admin. They are
+    not GPS pings and no live tracking integration is claimed.
+    """
+
+    __tablename__ = "transport_booking_events"
+
+    id = Column(Integer, primary_key=True)
+    booking_id = Column(
+        Integer, ForeignKey("transport_bookings.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    status = Column(String(30), nullable=False)
+    note = Column(String(500), default="")
+    actor_id = Column(Integer, ForeignKey("users.id"), nullable=True, index=True)
+
+    booking = relationship("TransportBooking", back_populates="events")
+    actor = relationship("User")
