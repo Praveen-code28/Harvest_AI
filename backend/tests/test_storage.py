@@ -127,6 +127,7 @@ def test_facility_crud_search_filters_and_authorization(client, storage_headers,
     assert facility["available_capacity_tonnes"] == 20
     assert facility["occupied_capacity_tonnes"] == 0
     assert facility["billing_unit"] == "tonne_month"
+    assert facility["is_verified"] is False
 
     wrong_role = client.post(
         "/api/storage/facilities",
@@ -150,13 +151,95 @@ def test_facility_crud_search_filters_and_authorization(client, storage_headers,
     assert updated.json()["price_per_tonne_month"] == 325
 
     admin_update = client.patch(
-        f"/api/storage/facilities/{facility['id']}", headers=admin_headers, json={"is_active": False}
+        f"/api/admin/storage/facilities/{facility['id']}", headers=admin_headers, json={"is_active": False}
     )
     assert admin_update.status_code == 200, admin_update.text
     public_get = client.get(f"/api/storage/facilities/{facility['id']}")
     assert public_get.status_code == 404
     owner_get = client.get(f"/api/storage/facilities/{facility['id']}", headers=storage_headers)
     assert owner_get.status_code == 200
+
+
+def test_storage_facility_activation_is_admin_only_and_delete_guard(
+    client, storage_headers, farmer_headers, admin_headers
+):
+    facility = create_facility(client, storage_headers, name="Pytest Activation Store", total_capacity_tonnes=10)
+    booking = create_storage_booking(client, farmer_headers, facility["id"], paddy_id(client), quantity=5)
+    confirmed = client.post(
+        f"/api/storage/bookings/{booking['id']}/status", headers=storage_headers, json={"action": "confirm"}
+    )
+    assert confirmed.status_code == 200, confirmed.text
+
+    deactivate = client.patch(
+        f"/api/storage/facilities/{facility['id']}", headers=storage_headers, json={"is_active": False}
+    )
+    assert deactivate.status_code == 400, deactivate.text
+    assert facility_state(client, facility["id"])["is_active"] is True
+
+    # Even alongside a legitimate edit, the provider-supplied flag is ignored.
+    edited = client.patch(
+        f"/api/storage/facilities/{facility['id']}",
+        headers=storage_headers,
+        json={"is_active": False, "price_per_tonne_month": 325},
+    )
+    assert edited.status_code == 200, edited.text
+    assert edited.json()["is_active"] is True
+    assert edited.json()["price_per_tonne_month"] == 325
+
+    blocked_delete = client.delete(f"/api/storage/facilities/{facility['id']}", headers=storage_headers)
+    assert blocked_delete.status_code == 400, blocked_delete.text
+    assert "active or pending bookings" in blocked_delete.json()["detail"]
+
+    admin_deactivate = client.patch(
+        f"/api/admin/storage/facilities/{facility['id']}", headers=admin_headers, json={"is_active": False}
+    )
+    assert admin_deactivate.status_code == 200, admin_deactivate.text
+    assert admin_deactivate.json()["is_active"] is False
+
+    reactivate = client.patch(
+        f"/api/storage/facilities/{facility['id']}", headers=storage_headers, json={"is_active": True}
+    )
+    assert reactivate.status_code == 400, reactivate.text
+    apparent = client.patch(
+        f"/api/storage/facilities/{facility['id']}",
+        headers=storage_headers,
+        json={"is_active": True, "name": "Pytest Activation Store Renamed"},
+    )
+    assert apparent.status_code == 200, apparent.text
+    assert apparent.json()["is_active"] is False
+    assert apparent.json()["name"] == "Pytest Activation Store Renamed"
+
+    admin_reactivate = client.patch(
+        f"/api/admin/storage/facilities/{facility['id']}", headers=admin_headers, json={"is_active": True}
+    )
+    assert admin_reactivate.status_code == 200, admin_reactivate.text
+    assert admin_reactivate.json()["is_active"] is True
+    assert client.get(f"/api/storage/facilities/{facility['id']}").status_code == 200
+
+
+def test_storage_provider_cannot_mass_assign_verification_or_edit_other_facility(client, storage_headers):
+    facility = create_facility(client, storage_headers, name="Pytest Non-Verified Store")
+    verify_only = client.patch(
+        f"/api/storage/facilities/{facility['id']}", headers=storage_headers, json={"is_verified": True}
+    )
+    assert verify_only.status_code == 400, verify_only.text
+    verify_with_edit = client.patch(
+        f"/api/storage/facilities/{facility['id']}",
+        headers=storage_headers,
+        json={"is_verified": True, "price_per_tonne_month": 350},
+    )
+    assert verify_with_edit.status_code == 200, verify_with_edit.text
+    assert verify_with_edit.json()["is_verified"] is False
+    assert verify_with_edit.json()["price_per_tonne_month"] == 350
+
+    _, other_provider = register_storage_provider(client, "other-activation")
+    other_patch = client.patch(
+        f"/api/storage/facilities/{facility['id']}", headers=other_provider, json={"price_per_tonne_month": 1}
+    )
+    assert other_patch.status_code == 403, other_patch.text
+    other_delete = client.delete(f"/api/storage/facilities/{facility['id']}", headers=other_provider)
+    assert other_delete.status_code == 403, other_delete.text
+    assert facility_state(client, facility["id"])["is_active"] is True
 
 
 def test_storage_quote_compatibility_cost_and_validation(client, storage_headers, farmer_headers):
@@ -218,6 +301,33 @@ def test_storage_quote_compatibility_cost_and_validation(client, storage_headers
     assert invalid.status_code == 422
 
 
+def test_inactive_facility_quote_returns_404_without_provider_info(client, storage_headers, admin_headers):
+    facility = create_facility(client, storage_headers, name="Pytest Inactive Quote Store", total_capacity_tonnes=10)
+    start = date.today() + timedelta(days=1)
+    payload = {
+        "facility_id": facility["id"],
+        "crop_id": paddy_id(client),
+        "quantity_tonnes": 2,
+        "start_date": start.isoformat(),
+        "end_date": (start + timedelta(days=10)).isoformat(),
+    }
+    active_quote = client.post("/api/storage/quote", json=payload)
+    assert active_quote.status_code == 200, active_quote.text
+    assert active_quote.json()["facility"]["is_active"] is True
+
+    deactivated = client.patch(
+        f"/api/admin/storage/facilities/{facility['id']}", headers=admin_headers, json={"is_active": False}
+    )
+    assert deactivated.status_code == 200, deactivated.text
+    assert client.get(f"/api/storage/facilities/{facility['id']}").status_code == 404
+
+    inactive_quote = client.post("/api/storage/quote", json=payload)
+    assert inactive_quote.status_code == 404, inactive_quote.text
+    assert inactive_quote.json() == {"detail": "Storage facility not found"}
+    assert "9222222222" not in inactive_quote.text
+    assert "provider" not in inactive_quote.json()
+
+
 def test_storage_booking_lifecycle_capacity_and_notifications(client, storage_headers, farmer_headers):
     facility = create_facility(client, storage_headers, name="Pytest Lifecycle Store", total_capacity_tonnes=10)
     booking = create_storage_booking(client, farmer_headers, facility["id"], paddy_id(client), quantity=4)
@@ -262,6 +372,42 @@ def test_storage_booking_lifecycle_capacity_and_notifications(client, storage_he
     titles = [item["title"] for item in notifications.json()["items"]]
     assert "Storage booking confirmed" in titles
     assert "Storage booking completed" in titles
+
+
+def test_storage_capacity_edit_cannot_restore_held_capacity(client, storage_headers, farmer_headers):
+    facility = create_facility(client, storage_headers, name="Pytest Held Capacity Store", total_capacity_tonnes=20)
+    booking = create_storage_booking(client, farmer_headers, facility["id"], paddy_id(client), quantity=5)
+    confirmed = client.post(
+        f"/api/storage/bookings/{booking['id']}/status", headers=storage_headers, json={"action": "confirm"}
+    )
+    assert confirmed.status_code == 200, confirmed.text
+    assert facility_state(client, facility["id"])["available_capacity_tonnes"] == 15
+
+    restore = client.patch(
+        f"/api/storage/facilities/{facility['id']}",
+        headers=storage_headers,
+        json={"available_capacity_tonnes": 20},
+    )
+    assert restore.status_code == 400, restore.text
+    assert "held by confirmed or checked-in bookings" in restore.json()["detail"]
+    state = facility_state(client, facility["id"])
+    assert state["available_capacity_tonnes"] == 15
+    assert state["occupied_capacity_tonnes"] == 5
+
+    # The rejected edit must not enable a new overbooking request.
+    start = date.today() + timedelta(days=1)
+    excessive = client.post(
+        "/api/storage/bookings",
+        headers=farmer_headers,
+        json={
+            "facility_id": facility["id"],
+            "crop_id": paddy_id(client),
+            "quantity_tonnes": 16,
+            "start_date": start.isoformat(),
+            "end_date": (start + timedelta(days=30)).isoformat(),
+        },
+    )
+    assert excessive.status_code == 400
 
 
 def test_storage_reject_cancel_release_and_ownership(client, storage_headers, farmer_headers):
@@ -340,6 +486,64 @@ def test_storage_overbooking_and_concurrent_confirmation(client, storage_headers
     assert state["available_capacity_tonnes"] == 4
     assert state["available_capacity_tonnes"] >= 0
     assert state["occupied_capacity_tonnes"] == 6
+
+
+def test_storage_capacity_edit_and_confirmation_are_serialized(client, storage_headers, farmer_headers):
+    """A manual capacity edit racing a confirmation must not undo the hold.
+
+    Without row locking the edit can read the facility and its held bookings,
+    then lose the race to a confirmation that commits a new hold before the
+    edit writes the old availability back. The invariant checked here is
+    ordering-independent: once the 6 t confirmation succeeds on a 10 t
+    facility, availability must be 4 t and never 10 t again.
+    """
+    crop = paddy_id(client)
+    for attempt in range(4):
+        facility = create_facility(
+            client, storage_headers, name=f"Pytest Edit Race Store {attempt}", total_capacity_tonnes=10
+        )
+        booking = create_storage_booking(client, farmer_headers, facility["id"], crop, quantity=6)
+
+        def confirm():
+            return client.post(
+                f"/api/storage/bookings/{booking['id']}/status",
+                headers=storage_headers,
+                json={"action": "confirm"},
+            )
+
+        def edit_capacity():
+            return client.patch(
+                f"/api/storage/facilities/{facility['id']}",
+                headers=storage_headers,
+                json={"available_capacity_tonnes": 10},
+            )
+
+        with ThreadPoolExecutor(max_workers=2) as executor:
+            confirm_future = executor.submit(confirm)
+            edit_future = executor.submit(edit_capacity)
+            confirmed = confirm_future.result()
+            edited = edit_future.result()
+
+        assert confirmed.status_code == 200, confirmed.text
+        assert edited.status_code in {200, 400}, edited.text
+        state = facility_state(client, facility["id"])
+        assert state["available_capacity_tonnes"] == 4, (edited.status_code, state)
+        assert state["occupied_capacity_tonnes"] == 6, state
+
+        # A second 6 t confirmation still cannot fit into the 4 t remaining.
+        starts = date.today() + timedelta(days=1)
+        overbook = client.post(
+            "/api/storage/bookings",
+            headers=farmer_headers,
+            json={
+                "facility_id": facility["id"],
+                "crop_id": crop,
+                "quantity_tonnes": 6,
+                "start_date": starts.isoformat(),
+                "end_date": (starts + timedelta(days=30)).isoformat(),
+            },
+        )
+        assert overbook.status_code == 400, overbook.text
 
 
 def test_storage_booking_access_isolation(client, storage_headers, farmer_headers, farmer2_headers, wholesaler_headers):

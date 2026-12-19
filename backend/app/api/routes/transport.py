@@ -441,11 +441,15 @@ def create_booking(
         vehicle = get_or_404(db, Vehicle, payload.vehicle_id, "Vehicle")
         _validate_vehicle(vehicle, provider.id, payload.weight_kg)
     else:
-        capable = [v for v in provider.vehicles if float(v.capacity_kg or 0) + 1e-9 >= payload.weight_kg]
+        capable = [
+            v
+            for v in provider.vehicles
+            if v.is_available and float(v.capacity_kg or 0) + 1e-9 >= payload.weight_kg
+        ]
         if not capable:
             raise HTTPException(
                 status_code=400,
-                detail=f"This provider has no vehicle with capacity for a {payload.weight_kg:g} kg load",
+                detail=f"This provider has no available vehicle with capacity for a {payload.weight_kg:g} kg load",
             )
 
     if payload.order_id:

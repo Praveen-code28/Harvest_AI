@@ -366,7 +366,6 @@ class StorageFacilityUpdate(BaseModel):
     suitable_crops: Optional[List[str]] = None
     temperature_range: Optional[str] = None
     humidity_range: Optional[str] = None
-    is_active: Optional[bool] = None
     contact_phone: Optional[str] = None
 
     @field_validator("suitable_crops")
@@ -395,6 +394,9 @@ class StorageFacilityUpdate(BaseModel):
 
 
 class AdminStorageFacilityUpdate(StorageFacilityUpdate):
+    # Activation and verification are administrator decisions; providers
+    # cannot change them through their own facility PATCH endpoint.
+    is_active: Optional[bool] = None
     is_verified: Optional[bool] = None
 
 

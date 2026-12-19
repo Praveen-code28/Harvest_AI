@@ -1,7 +1,7 @@
 """baseline schema
 
 Revision ID: 769fd4c1c4dd
-Revises: 
+Revises:
 Create Date: 2026-12-18 21:12:20.129062
 """
 from typing import Sequence, Union

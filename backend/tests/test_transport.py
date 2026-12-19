@@ -303,3 +303,86 @@ def test_transport_access_isolation_and_admin_access(client, transport_headers, 
     assert admin_view.status_code == 200
     admin_action = action(client, admin_headers, booking["id"], "reject", note="Admin safety review")
     assert admin_action.status_code == 200, admin_action.text
+
+
+def test_transport_automatic_vehicle_check_requires_available_capacity(client, farmer_headers):
+    small_headers, small_provider = register_transport_provider(client, "auto-availability", small=True)
+    small_vehicle = client.get("/api/transport/provider/vehicles", headers=small_headers).json()["items"][0]
+    large_vehicle = create_vehicle(client, small_headers, capacity_kg=5000)
+    payload = {
+        "provider_id": small_provider["id"],
+        "pickup_location": "Pytest Farm, Thanjavur",
+        "drop_location": "Pytest Market, Chennai",
+        "distance_km": 80,
+        "weight_kg": 500,
+    }
+
+    # The 5000 kg truck is capable but unavailable; the 100 kg van is
+    # available but too small. Neither satisfies both conditions.
+    client.patch(
+        f"/api/transport/provider/vehicles/{large_vehicle['id']}",
+        headers=small_headers,
+        json={"is_available": False},
+    )
+    rejected = client.post("/api/transport/bookings", headers=farmer_headers, json=payload)
+    assert rejected.status_code == 400, rejected.text
+    assert "no available vehicle with capacity" in rejected.json()["detail"]
+
+    # Once the capable truck is available again the automatic check succeeds.
+    client.patch(
+        f"/api/transport/provider/vehicles/{large_vehicle['id']}",
+        headers=small_headers,
+        json={"is_available": True},
+    )
+    accepted = client.post("/api/transport/bookings", headers=farmer_headers, json=payload)
+    assert accepted.status_code == 201, accepted.text
+    assert accepted.json()["status"] == "requested"
+    assert accepted.json()["vehicle_id"] is None
+    assert small_vehicle["capacity_kg"] == 100
+
+
+def test_transport_vehicle_ownership_and_tracking_isolation(
+    client, transport_headers, farmer_headers, farmer2_headers
+):
+    provider = client.get("/api/transport/provider/profile", headers=transport_headers).json()
+    owner_vehicle = create_vehicle(client, transport_headers)
+    other_headers, other_provider = register_transport_provider(client, "other-transport")
+    other_vehicle = client.get("/api/transport/provider/vehicles", headers=other_headers).json()["items"][0]
+
+    other_patch = client.patch(
+        f"/api/transport/provider/vehicles/{owner_vehicle['id']}",
+        headers=other_headers,
+        json={"driver_name": "Intruder"},
+    )
+    assert other_patch.status_code == 403, other_patch.text
+    other_delete = client.delete(f"/api/transport/provider/vehicles/{owner_vehicle['id']}", headers=other_headers)
+    assert other_delete.status_code == 403, other_delete.text
+
+    cross_provider_booking = client.post(
+        "/api/transport/bookings",
+        headers=farmer_headers,
+        json={
+            "provider_id": provider["id"],
+            "vehicle_id": other_vehicle["id"],
+            "pickup_location": "Pytest Farm, Thanjavur",
+            "drop_location": "Pytest Market, Chennai",
+            "distance_km": 40,
+            "weight_kg": 500,
+        },
+    )
+    assert cross_provider_booking.status_code == 400, cross_provider_booking.text
+    assert "another transport provider" in cross_provider_booking.json()["detail"]
+
+    booking = create_transport_booking(client, farmer_headers, provider["id"], weight_kg=500)
+    accepted = action(client, transport_headers, booking["id"], "accept")
+    assert accepted.status_code == 200, accepted.text
+    cross_assign = action(client, transport_headers, booking["id"], "assign_vehicle", vehicle_id=other_vehicle["id"])
+    assert cross_assign.status_code == 400, cross_assign.text
+    assert "another transport provider" in cross_assign.json()["detail"]
+
+    tracking_url = f"/api/transport/bookings/{booking['id']}/tracking"
+    assert client.get(tracking_url, headers=farmer2_headers).status_code == 403
+    assert client.get(tracking_url, headers=other_headers).status_code == 403
+    assert client.get(tracking_url).status_code == 401
+    assert client.get(tracking_url, headers=farmer_headers).status_code == 200
+    assert other_provider["company_name"] == "Pytest Logistics"

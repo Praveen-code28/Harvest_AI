@@ -227,6 +227,37 @@ def ensure_capacity_available(facility: StorageFacility, quantity_tonnes: float)
         )
 
 
+def storage_held_capacity(db: Session, facility_id: int) -> float:
+    """Tonnes currently committed by confirmed/checked-in bookings."""
+    bookings = (
+        db.query(StorageBooking)
+        .filter(
+            StorageBooking.facility_id == facility_id,
+            StorageBooking.status.in_(list(CAPACITY_HELD_STATUSES)),
+        )
+        .all()
+    )
+    return round(sum(float(booking.quantity_tonnes or 0) for booking in bookings), 6)
+
+
+def lock_storage_facility(db: Session, facility_id: int) -> Optional[StorageFacility]:
+    """Lock one facility row for the rest of the current transaction.
+
+    PostgreSQL emits ``SELECT ... FOR UPDATE`` so capacity edits and booking
+    confirmations touching the same facility serialize instead of interleaving
+    their held-capacity calculation and capacity update. SQLite has no row
+    locks; the dialect omits the clause and its database-level write lock plus
+    the conditional UPDATE guards keep the same observable invariants.
+    """
+    return (
+        db.query(StorageFacility)
+        .filter(StorageFacility.id == facility_id)
+        .populate_existing()
+        .with_for_update()
+        .one_or_none()
+    )
+
+
 def reserve_storage_capacity(db: Session, facility_id: int, quantity_tonnes: float) -> bool:
     """Atomically hold capacity. Returns False when capacity is insufficient.
 

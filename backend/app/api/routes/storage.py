@@ -34,6 +34,8 @@ from app.services.logistics import (
     serialize_storage_facility,
     serialize_storage_provider_profile,
     storage_cost_breakdown,
+    storage_held_capacity,
+    lock_storage_facility,
 )
 
 router = APIRouter(prefix="/storage", tags=["storage"])
@@ -318,7 +320,9 @@ def create_facility(
         humidity_range=payload.humidity_range.strip(),
         contact_phone=payload.contact_phone.strip(),
         is_active=True,
-        is_verified=bool(user.is_verified),
+        # Facility verification is a separate administrator decision; never
+        # inherit it from the provider account.
+        is_verified=False,
         is_demo=False,
     )
     db.add(facility)
@@ -339,6 +343,12 @@ def update_facility(
 ):
     facility = get_or_404(db, StorageFacility, facility_id, "Storage facility")
     _require_facility_owner(facility, user)
+    # Serialize against booking confirmations/cancellations on this facility:
+    # the held-capacity calculation and the update below must both happen
+    # while the facility row is locked. Re-read fresh values after locking.
+    locked = lock_storage_facility(db, facility.id)
+    if locked is not None:
+        facility = locked
     data = payload.model_dump(exclude_unset=True)
     if not data:
         raise HTTPException(status_code=400, detail="Provide at least one field to update")
@@ -360,6 +370,17 @@ def update_facility(
         available = old_available
     if available > new_total + 1e-9:
         raise HTTPException(status_code=400, detail="Available capacity cannot exceed total capacity")
+    if {"available_capacity_tonnes", "total_capacity_tonnes"} & set(data):
+        held = storage_held_capacity(db, facility.id)
+        max_available = max(0.0, new_total - held)
+        if available > max_available + 1e-9:
+            raise HTTPException(
+                status_code=400,
+                detail=(
+                    f"Available capacity cannot exceed {max_available:g} tonnes while {held:g} tonnes "
+                    "is held by confirmed or checked-in bookings"
+                ),
+            )
     for key, value in data.items():
         setattr(facility, key, value.strip() if isinstance(value, str) else value)
     db.commit()
@@ -404,6 +425,10 @@ def quote_booking(
     db: Session = Depends(get_db),
 ):
     facility = get_or_404(db, StorageFacility, payload.facility_id, "Storage facility")
+    if not facility.is_active:
+        # Match the public facility detail endpoint: inactive facilities and
+        # their provider contact details must not be disclosed by a quote.
+        raise HTTPException(status_code=404, detail="Storage facility not found")
     crop = get_or_404(db, Crop, payload.crop_id, "Crop")
     compatible, reason = facility_crop_compatibility(facility, crop)
     capacity_ok = facility_is_available(facility, payload.quantity_tonnes)
@@ -556,6 +581,12 @@ def update_booking_status(
     crop = booking.crop
     if not facility or not crop:
         raise HTTPException(status_code=400, detail="Booking is missing its facility or crop")
+    # Lock the facility before claiming the booking so every capacity change
+    # (confirm reserve, cancel/complete release, manual edit) takes row locks
+    # in the same order and a concurrent edit cannot miss a held booking.
+    locked = lock_storage_facility(db, facility.id)
+    if locked is not None:
+        facility = locked
 
     if action == "confirm":
         _validate_dates(booking.start_date, booking.end_date)
